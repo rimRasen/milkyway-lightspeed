@@ -7,6 +7,8 @@ import { makeSolar, SHARED, VALID_YEARS } from './solar.js';
 import { table, makeLogY } from './light.js';
 import { makeCMB, peakT, SUN_T, SUN_MAG, SUN_SR } from './cmb.js';
 import { makeStarDiscs } from './stardisc.js';
+import { buildShip } from './ship.js';
+import { rgb } from './light.js';
 
 const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
@@ -19,7 +21,18 @@ renderer.setSize(innerWidth, innerHeight);
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(num('fov', 60), innerWidth / innerHeight, 1e-4, 1e17);   // GPU units (1e-9 ly ≈ 9,461 km): near ≈ 1 km, far 1e8 ly
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+renderer.autoClear = false;
+// the ship is drawn in its own scene, in metres, on top of space (it moves with the camera, so it is never aberrated)
+const shipScene = new THREE.Scene();
+const shipCam = new THREE.PerspectiveCamera(camera.fov, camera.aspect, 0.3, 20000);
+const craft = buildShip();
+shipScene.add(craft.group);
+const starLight = new THREE.DirectionalLight(0xffffff, 0);
+shipScene.add(starLight, starLight.target, new THREE.AmbientLight(0x8090b0, 0.04));
+addEventListener('resize', () => {
+  camera.aspect = shipCam.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); shipCam.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
 
 // ---------- data ----------
 const tab = table(), logY = makeLogY(tab), tableTex = makeTableTexture();
@@ -58,9 +71,10 @@ function homePosition(ut) {
 const home = homePosition(ut0);
 const ship = P.newShip(vec('pos') || home.pos);
 if (vec('u')) ship.u = vec('u');
+const shipQ = new THREE.Quaternion();           // the ship's orientation; forward is −Z
 const lookAt = (dir, up = [0, 0, 1]) => {
   const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), new THREE.Vector3(...dir), new THREE.Vector3(...up));
-  camera.quaternion.setFromRotationMatrix(m);
+  shipQ.setFromRotationMatrix(m);
 };
 lookAt(vec('look') || home.earth.map((v, i) => v - ship.x[i]));
 
@@ -70,30 +84,37 @@ const MAX_LY_PER_S = 20000;      // fast-forward eases off so one real second ne
 const st = {
   thrustI: 0, warpI: num('warp', 0), paused: false, fx: q.get('fx') !== '0', brake: false,
   keys: new Set(), mlim: num('mlim', 6), lightPhi: Math.atanh(0.99999),
+  cam: q.get('cam') || 'chase', orbit: { yaw: 0, pitch: 0 }, dist: num('dist', 75), turnIn: { yaw: 0, pitch: 0, roll: 0 }, firing: 0,
 };
 if (q.get('light') === '1') { ship.light = true; ship.ldir = forward(); }
 
-function forward() { const v = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion); return [v.x, v.y, v.z]; }
+function forward() { const v = new THREE.Vector3(0, 0, -1).applyQuaternion(shipQ); return [v.x, v.y, v.z]; }
 
 // ---------- controls ----------
 const cv = renderer.domElement;
 let drag = null;
-cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, orbit: e.button === 2 || e.shiftKey }; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener('pointerup', () => { drag = null; });
 cv.addEventListener('pointermove', e => {
   if (!drag) return;
-  const k = camera.fov * Math.PI / 180 / innerHeight;
-  turn((e.clientX - drag.x) * k, (e.clientY - drag.y) * k, 0);
-  drag = { x: e.clientX, y: e.clientY };
+  const k = camera.fov * Math.PI / 180 / innerHeight, dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k;
+  if (drag.orbit && st.cam === 'chase') {          // look around the ship
+    st.orbit.yaw -= dx * 2; st.orbit.pitch = Math.max(-1.45, Math.min(1.45, st.orbit.pitch - dy * 2));
+  } else { turn(dx, dy, 0); st.turnIn.yaw += -dx * 30; st.turnIn.pitch += dy * 30; }
+  drag = { ...drag, x: e.clientX, y: e.clientY };
 });
 function turn(yaw, pitch, roll) {
-  const qq = camera.quaternion;
+  const qq = shipQ;
   qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
   qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch));
   qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll));
   qq.normalize();
 }
-cv.addEventListener('wheel', e => { camera.fov = Math.min(120, Math.max(0.5, camera.fov * Math.exp(e.deltaY * 0.001))); camera.updateProjectionMatrix(); }, { passive: true });
+cv.addEventListener('wheel', e => {
+  if (st.cam === 'chase' && !e.ctrlKey) st.dist = Math.min(3000, Math.max(45, st.dist * Math.exp(e.deltaY * 0.001)));
+  else { camera.fov = Math.min(120, Math.max(0.5, camera.fov * Math.exp(e.deltaY * 0.001))); camera.updateProjectionMatrix(); }
+}, { passive: true });
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   st.keys.add(k);
@@ -102,6 +123,8 @@ addEventListener('keydown', e => {
   else if (k === '.') st.warpI = Math.min(WARP.length - 1, st.warpI + 1);
   else if (k === ' ') { st.paused = !st.paused; e.preventDefault(); }
   else if (k === 'v') st.fx = !st.fx;
+  else if (k === 'c') { st.cam = st.cam === 'chase' ? 'cockpit' : 'chase'; st.orbit = { yaw: 0, pitch: 0 }; }
+  else if (k === 'o') st.orbit = { yaw: 0, pitch: 0 };
   else if (k === 'b') st.brake = !ship.light && Math.hypot(...ship.u) > 0;
   else if (k === 'l') {
     ship.light = !ship.light;
@@ -121,8 +144,31 @@ addEventListener('blur', () => st.keys.clear());
 // ---------- simulation step ----------
 function simulate(dtReal) {
   const k = st.keys;
-  if (k.has('q')) turn(0, 0, 1.2 * dtReal);
-  if (k.has('e')) turn(0, 0, -1.2 * dtReal);
+  // keyboard steering: arrows or A/D, Q/E roll (rad/s of real time)
+  const yawIn = (k.has('arrowleft') || k.has('a') ? 1 : 0) - (k.has('arrowright') || k.has('d') ? 1 : 0);
+  const pitchIn = (k.has('arrowup') ? 1 : 0) - (k.has('arrowdown') ? 1 : 0);
+  const rollIn = (k.has('q') ? 1 : 0) - (k.has('e') ? 1 : 0);
+  if (yawIn || pitchIn || rollIn) turn(yawIn * 0.9 * dtReal, -pitchIn * 0.9 * dtReal, rollIn * 1.2 * dtReal);
+  st.turnIn.yaw += yawIn; st.turnIn.pitch += pitchIn; st.turnIn.roll += rollIn;
+  // braking turns the ship tail-first, then fires the main engine
+  if (st.brake && !ship.light) {
+    const ul = Math.hypot(...ship.u);
+    if (ul === 0) st.brake = false;
+    else {
+      const want = new THREE.Vector3(...ship.u.map(v => -v / ul)), f = new THREE.Vector3(...forward());
+      const ang = f.angleTo(want);
+      if (ang > 0.035) {
+        const axis = new THREE.Vector3().crossVectors(f, want);
+        if (axis.lengthSq() < 1e-12) axis.set(0, 1, 0).applyQuaternion(shipQ);
+        axis.normalize();
+        shipQ.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, Math.min(ang, 1.4 * dtReal))).normalize();
+        const local = axis.clone().applyQuaternion(shipQ.clone().invert());
+        st.turnIn.yaw += local.y * 2; st.turnIn.pitch += local.x * 2;
+      }
+      st.brakeAligned = ang <= 0.035;
+    }
+  }
+  st.firing = ship.light || st.paused ? 0 : st.brake ? (st.brakeAligned ? 1 : 0) : k.has('w') ? 1 : k.has('s') ? -1 : 0;
   if (st.paused) return;
   // Earth years per ship year is γ (∞ in light-speed mode, where the fast-forward runs on Earth time instead)
   const ratio = ship.light ? 1 : P.gammaOf(ship.u);
@@ -141,6 +187,8 @@ function simulate(dtReal) {
     if (st.brake) {
       const ul = Math.hypot(...ship.u);
       if (ul === 0) { st.brake = false; P.step(ship, 0, f, h); continue; }
+      if (!st.brakeAligned) { P.step(ship, 0, f, h); continue; }     // still turning around
+      st.firing = 1;
       if (P.step(ship, a, ship.u.map(v => -v / ul), h, true)) st.brake = false;
     } else if (k.has('w')) P.step(ship, a, f, h);
     else if (k.has('s')) P.step(ship, a, f.map(v => -v), h);
@@ -283,7 +331,7 @@ function drawHud(now, frozen) {
     <div class="row"><span class="k">Nearest star</span><span>${nearest.text}</span></div>
     <div class="row"><span class="k">Engine</span><span>${ship.light ? '—' : `${THRUST[st.thrustI]} g${thrusting ? (st.brake ? ' · braking' : ' · firing') : ''}`}</span></div>
     <div class="row"><span class="k">Fast-forward</span><span>${w === 1 ? 'real time' : '×' + fmtFactor(w) + ` (1 s = ${fmtDur(w / P.YEAR_S)} ${ship.light ? 'Earth' : 'ship'} time)`}${limited ? ' <span class="k">· eased off</span>' : ''}</span></div>
-    ${discList.includes(SUN_I) && radius[SUN_I] / Math.hypot(...ship.x) > 0.004 && sunInfo ? `<div class="row"><span class="k">Sun's surface</span><span>NASA SDO image, ${new Date(sunInfo.image_time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span></div>` : ''}
+    ${sunInfo && radius[SUN_I] / Math.hypot(...ship.x) > 4 * camera.fov * Math.PI / 180 / innerHeight && screenOf(ship.x.map(v => -v), viewState()) ? `<div class="row"><span class="k">Sun's surface</span><span>NASA SDO image, ${new Date(sunInfo.image_time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span></div>` : ''}
     ${st.tPeak > 700 ? `<div class="row"><span class="k">Sky ahead</span><span>Big Bang afterglow shifted to ${fmtN(Math.round(st.tPeak / 10) * 10)} K</span></div>` : ''}
     ${st.adapted ? '<div class="k">Eyes adapted to the glow: faint stars are washed out</div>' : ''}
     ${Math.hypot(...ship.x) > 150000 ? '<div class="warn">Outside the Milky Way: nothing out here is in the data yet. H to go home.</div>' : ''}
@@ -298,13 +346,44 @@ let frameNo = 0, discList = [];
 function pickDiscs(pixAng) {
   const best = [];
   const x = ship.x;
+  let bm = 99, bi = -1;
   for (let i = 0; i < S.n; i++) {
     const dx = S.hi[i * 3] + S.lo[i * 3] - x[0], dy = S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - x[1], dz = S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - x[2];
-    const ang = radius[i] / Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const d2 = dx * dx + dy * dy + dz * dz, ang = radius[i] / Math.sqrt(d2);
     if (ang > 0.25 * pixAng) best.push([ang, i]);
+    const m = S.absmag[i] + 2.5 * Math.log10(Math.max(d2, 1e-30) / (P.PC_LY * P.PC_LY)) - 5;
+    if (m < bm) { bm = m; bi = i; }
   }
   best.sort((a, b) => b[0] - a[0]);
   discList = best.slice(0, discs.pool.length).map(b => b[1]);
+  brightest = { i: bi, m: bm };
+}
+
+// ---------- camera rig: chase camera behind the ship, or the cockpit ----------
+const clamp1 = v => Math.max(-1, Math.min(1, v));
+function placeCamera() {
+  craft.group.quaternion.copy(shipQ);
+  if (st.cam === 'cockpit') { camera.quaternion.copy(shipQ); return; }
+  const orbitQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(st.orbit.pitch, st.orbit.yaw, 0, 'YXZ'));
+  const camQ = shipQ.clone().multiply(orbitQ);
+  const pos = new THREE.Vector3(0, st.dist * 0.17, st.dist).applyQuaternion(camQ);
+  const target = new THREE.Vector3(0, 0, -st.dist * 0.35).applyQuaternion(camQ);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camQ);
+  const m = new THREE.Matrix4().lookAt(pos, target, up);
+  camera.quaternion.setFromRotationMatrix(m);
+  shipCam.position.copy(pos); shipCam.quaternion.copy(camera.quaternion);
+  if (shipCam.fov !== camera.fov) { shipCam.fov = camera.fov; shipCam.updateProjectionMatrix(); }
+}
+// the ship is lit by the brightest star in its sky (the Sun near home; out between the stars, almost nothing)
+let brightest = { i: -1, m: 99 };
+function lightShip() {
+  if (brightest.i < 0) return;
+  const i = brightest.i;
+  const rel = [S.hi[i * 3] + S.lo[i * 3] - ship.x[0], S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - ship.x[1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - ship.x[2]];
+  const d = Math.hypot(...rel), m = S.absmag[i] + 5 * Math.log10(Math.max(d / P.PC_LY, 1e-12)) - 5;
+  starLight.position.set(rel[0] / d * 1000, rel[1] / d * 1000, rel[2] / d * 1000);
+  starLight.intensity = Math.min(6, 3 * Math.pow(10, -0.4 * (m + 26.74)));
+  starLight.color.setRGB(...rgb(S.teff[i]));
 }
 
 // ---------- loop ----------
@@ -342,9 +421,19 @@ function frame(now) {
   cmb.uniforms.uMlim.value = mlim; cmb.uniforms.uPixSr.value = pixSr;
   SHARED.uVdir.value.set(...view.dir); SHARED.uPhi.value = view.phi;
   const { frozen } = solar.update(utNow(ship), ship.x);
+  placeCamera();
   camera.updateMatrixWorld();
   { const ty = Math.tan(camera.fov * Math.PI / 360); cmb.uniforms.uTan.value.set(ty * camera.aspect, ty); } cmb.uniforms.uCamWorld.value.copy(camera.matrixWorld);
+  renderer.clear();
   renderer.render(scene, camera);
+  if (st.cam === 'chase') {
+    craft.update(dtReal, { power: st.firing > 0 ? 0.35 + 0.65 * st.thrustI / 3 : 0, reverse: st.firing < 0,
+      turn: { yaw: clamp1(st.turnIn.yaw), pitch: clamp1(st.turnIn.pitch), roll: clamp1(st.turnIn.roll) } });
+    lightShip();
+    renderer.clearDepth();
+    renderer.render(shipScene, shipCam);
+  }
+  st.turnIn = { yaw: 0, pitch: 0, roll: 0 };
   drawLabels(view);
   drawHud(now, frozen);
   requestAnimationFrame(frame);
@@ -352,5 +441,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { ship, st, camera, S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { ship, st, camera, shipQ, craft, S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');

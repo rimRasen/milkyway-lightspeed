@@ -11,6 +11,7 @@ Everything you see is real: every star is a catalogued star at its measured posi
 - **The Solar System** at its real positions today, with real sizes and rotation; Earth and Moon in NASA imagery.
 - **108,404 real stars** (HYG catalogue) in 3D, coloured by their measured temperature. Fly to Betelgeuse and Orion falls apart into a different shape.
 - **Stars up close are spheres** at their real size: 768 from measured diameters (Betelgeuse ~700 times the Sun's radius, Sirius 1.7, Vega 2.7), the rest from their luminosity and temperature. They darken towards the edge as real stars do, and your eyes adapt to their glare. No surface detail is invented: the only star whose surface we can show is the Sun, which wears NASA SDO's white-light image of the day, sunspots and all, turning with the Sun.
+- **Your ship**, seen from a chase camera or the cockpit: an original design built like a real interstellar ship would be — a main engine at the back (its plume grows with thrust), radiators to shed the engine's heat, small thrusters that puff when you turn, a rotating ring, a dish, navigation lights and floodlights. Braking turns it tail-first and fires the engine, as real spacecraft do. It is lit by whichever real star is brightest where you are, so out between the stars only its own floodlights show it.
 - **Realistic physics.** Thrust from 1 g to 1,000 g. You get ever closer to light speed but never reach it. Two clocks: a year at 1 g from rest takes 1.19 years on Earth; a trip to the galactic centre at 1 g (accelerate, flip, brake) takes about 20 years on board and 26,000 on Earth.
 - **What a fast ship sees:**
   - the stars crowd into the direction you're heading (aberration)
@@ -31,15 +32,17 @@ then open http://localhost:8000.
 
 | Key | |
 |---|---|
-| Drag | turn the ship · Q / E roll |
-| W / S | thrust forward / backward |
-| B | brake to a stop |
+| Drag | steer · arrows or A / D also steer · Q / E roll |
+| Right-drag | look around the ship · wheel: camera distance · O: reset |
+| C | chase camera / cockpit |
+| W / S | main engine / nose thrusters |
+| B | brake: turn tail-first and fire to a stop |
 | 1 – 4 | thrust 1 g, 10 g, 100 g, 1000 g |
 | , / . | fast-forward slower / faster |
 | Space | pause |
 | L | light-speed mode (impossible) on / off |
 | V | relativistic view effects on / off |
-| Wheel | zoom · − / = fainter / brighter star limit |
+| Ctrl+wheel | zoom · − / = fainter / brighter star limit |
 | H | start over near Earth |
 
 ## Tests
@@ -53,7 +56,7 @@ The physics tests check, among others: 1 g in light-years per year², a 1 g flip
 
 ## Code
 
-`web/physics.js` relativistic ship motion and aberration · `web/light.js` blackbody colour and brightness · `web/stars.js` star rendering (positions split into float32 high + low parts for precision anywhere in the galaxy) · `web/cmb.js` the Big Bang afterglow · `web/stardisc.js` stars as spheres, the Sun's SDO surface · `web/solar.js` the Solar System · `web/main.js` controls, HUD, labels · `tools/build_data.py` builds the data files.
+`web/physics.js` relativistic ship motion and aberration · `web/light.js` blackbody colour and brightness · `web/stars.js` star rendering (positions split into float32 high + low parts for precision anywhere in the galaxy) · `web/cmb.js` the Big Bang afterglow · `web/stardisc.js` stars as spheres, the Sun's SDO surface · `web/solar.js` the Solar System · `web/ship.js` the ship · `web/main.js` controls, cameras, HUD, labels · `tools/build_data.py` builds the data files.
 
 ## Credits
 
