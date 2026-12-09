@@ -272,7 +272,7 @@ function assist(inp, dtReal, aLevel) {
         uSet = brakeCurve(Math.abs(rem));
         want = [0, 1, 2].map(i => frame[i] + r[i] / d * Math.sign(rem) * uSet);
         arriving = true;
-      } else if (c > 0.9 && brakeCurve(rem) < uSet) {   // heading for it faster than we could stop: lock on
+      } else if (st.arrivedAt !== key && c > 0.9 && brakeCurve(rem) < uSet) {   // heading for it faster than we could stop: lock on
         st.lock = key; uSet = brakeCurve(rem); arriving = true;
       }
     }
@@ -300,7 +300,8 @@ function assist(inp, dtReal, aLevel) {
     // arrived: within half a stopping distance of the parking point, nearly at rest relative to it
     if (w.arriving && T && Math.abs(w.rem) < T.stop * 0.5 && P.rapidityOf(ship.u.map((v, j) => v - frame[j])) < 1e-5) {
       ship.u = [...frame]; st.throttle = 0; w.uSet = 0; st.lock = null;
-      st.msg = { text: `Arrived at ${T.name} · W to move on`, until: performance.now() + 3500 };
+      st.arrivedAt = key;                      // arrived: no more slowing for this target, fly freely around it
+      st.msg = { text: `Arrived at ${T.name} · free to fly around it now`, until: performance.now() + 3500 };
       rem = 0; break;
     }
     if (em < 1e-12) P.step(ship, 0, f, h);
@@ -413,9 +414,10 @@ function targetInfo(t) {
   const name = nm ? (nm.name || nm.des) : ids[i * 2] ? `HIP ${ids[i * 2]}` : `HD ${ids[i * 2 + 1]}`;
   return { name, pos, r, stop: r > 0 ? r * 6 : 50 * P.AU_LY };
 }
-function setTarget(t) { st.target = t; cancelAuto(); }
+function setTarget(t) { st.target = t; cancelAuto(); st.arrivedAt = null; }
 function cancelAuto() { if (st.ap) { st.ap = null; st.msg = { text: 'Autopilot off', until: performance.now() + 1500 }; } }
 function engageAuto(matchOnly = false) {
+  st.arrivedAt = null;
   const T = targetInfo(st.target);
   if (!T) { st.msg = { text: 'No target: click a name, or press T to pick what is in the middle of the screen', until: performance.now() + 3500 }; return; }
   if (ship.light) { ship.light = false; ship.u = [0, 0, 0]; }
@@ -509,17 +511,26 @@ function autopilotIn(ship, T, dtReal) {
     if (ap.stopFirst && ap.matchOnly) { st.ap = null; st.msg = { text: `Matched speed with ${T.name}`, until: performance.now() + 2500 }; return; }
     if (ap.stopFirst) { ap.stopFirst = false; ap.phase = 'turn'; return; }
     if (err < 0.25 * T.stop || ++ap.tries > 4) {
-      st.ap = null; st.warpI = 0;
+      st.ap = null; st.warpI = 0; st.arrivedAt = JSON.stringify(st.target);
       st.msg = { text: `Arrived at ${T.name}`, until: performance.now() + 3000 };
       lookAt(relOf());
     } else ap.phase = 'turn';
   }
 }
-function collide() {
+function collide(prev) {
   const hit = (pos, r, name, vel = [0, 0, 0]) => {
-    const rel = ship.x.map((v, i) => v - pos[i]), d = Math.hypot(...rel);
-    if (!(r > 0) || d >= r * 1.002) return false;
-    const n = d > 0 ? rel.map(v => v / d) : forward().map(v => -v);
+    if (!(r > 0)) return false;
+    // check the whole path flown this frame, not just where it ended: at high fast-forward a frame can be
+    // longer than the body is wide
+    const a = prev.map((v, i) => v - pos[i]), b = ship.x.map((v, i) => v - pos[i]), dv = b.map((v, i) => v - a[i]);
+    const A = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2], B = 2 * (a[0] * dv[0] + a[1] * dv[1] + a[2] * dv[2]);
+    const C = a[0] * a[0] + a[1] * a[1] + a[2] * a[2] - r * r * 1.004;
+    let tHit = -1;
+    if (Math.hypot(...b) < r * 1.002) tHit = 1;
+    if (A > 0 && C > 0) { const disc = B * B - 4 * A * C; if (disc >= 0) { const t = (-B - Math.sqrt(disc)) / (2 * A); if (t >= 0 && t <= 1) tHit = t; } }
+    if (tHit < 0) return false;
+    const at = a.map((v, i) => v + dv[i] * tHit), d = Math.hypot(...at);
+    const n = d > 0 ? at.map(v => v / d) : forward().map(v => -v);
     ship.x = pos.map((v, i) => v + n[i] * r * 1.03); ship.u = [...vel]; ship.light = false;      // left resting on it, moving with it
     st.brake = false; st.ap = null;
     st.msg = { text: `Stopped at the surface of ${name}`, until: performance.now() + 3000 };
@@ -864,8 +875,9 @@ function lightShip() {
 let last = performance.now();
 function frame(now) {
   const dtReal = Math.min(0.1, (now - last) / 1000); last = now;
+  const prevX = [...ship.x];
   simulate(dtReal);
-  collide();
+  collide(prevX);
   const view = viewState();
   const [hx, lx] = split(ship.x[0]), [hy, ly] = split(ship.x[1]), [hz, lz] = split(ship.x[2]);
   S.uniforms.uCamHi.value.set(hx, hy, hz); S.uniforms.uCamLo.value.set(lx, ly, lz);
