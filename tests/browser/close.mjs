@@ -6,7 +6,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') logs.push('error: ' + m.text().slice(0, 300)); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`);
+  await page.goto(`${srv.url}?test=1&fa=0`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   await page.evaluate(() => {
     window.goStar = (hip, radii, side = [0.3, 0.5, 0.8]) => {

@@ -6,7 +6,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') logs.push('error: ' + m.text().slice(0, 300)); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`);
+  await page.goto(`${srv.url}?test=1&fa=0`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   await wait(1500);
   const snap = async (name, note = '') => { await wait(700); await page.screenshot({ path: `ship_${name}.png` }); console.log(name.padEnd(10), note); };

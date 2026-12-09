@@ -5,7 +5,7 @@ try {
   const page = await browser.newPage(); const logs = [];
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`);
+  await page.goto(`${srv.url}?test=1&fa=0`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   const hud = async l => console.log(l.padEnd(28), '|', (await page.evaluate(() => (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText))).split('\n').slice(0, 9).join(' | '));
   const state = () => page.evaluate(() => ({ b: ls.P.betaOf(ls.ship.u), tau: ls.ship.tau, t: ls.ship.t }));

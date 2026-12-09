@@ -1,4 +1,4 @@
-// node views.mjs <webdir>  (from tests/browser: node views.mjs ../../web) — a set of views driven through window.ls, plus timing
+// node views.mjs <webdir> — a set of views driven through window.ls, plus timing
 import { serve, launch, wait } from './serve.mjs';
 const srv = await serve(process.argv[2]), browser = await launch();
 try {
@@ -6,7 +6,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') logs.push('error: ' + m.text()); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`);
+  await page.goto(`${srv.url}?test=1&fa=0`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   const orion = [0.1305, 0.9914, 0];
   const at = (name, g, look = 1) => [name, `(() => { const L = ls; L.ship.light = false; L.lookAt([${orion}].map(v => v * ${look})); const u = Math.sinh(Math.acosh(${g})); L.ship.u = [${orion}].map(v => v * u); })()`];

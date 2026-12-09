@@ -6,7 +6,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') logs.push('error: ' + m.text().slice(0, 300)); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`);
+  await page.goto(`${srv.url}?test=1&fa=0`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   await wait(800);
   const av = () => page.evaluate(() => ls.st.av.yaw.toFixed(3));
@@ -29,12 +29,12 @@ try {
   await page.evaluate(() => ls.setTarget({ kind: 'body', name: 'Mars' }));
   await page.keyboard.press('m');
   const t0 = Date.now(); while (Date.now() - t0 < 30000 && await page.evaluate(() => !!ls.st.ap)) await wait(250);
-  console.log('match Mars:', await page.evaluate(() => `${ls.st.msg?.text} · ` + ((document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText) + '\n' + document.getElementById('hud2').innerText).split('\n').find(l => l.startsWith('Relative to'))), `(${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  console.log('match Mars:', await page.evaluate(() => `${ls.st.msg?.text} · ` + (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n').find(l => l.startsWith('Relative to'))), `(${((Date.now() - t0) / 1000).toFixed(1)} s)`);
   // a fake gamepad: left stick right, right trigger half
   await page.evaluate(() => { const b = i => ({ pressed: i === 7, value: i === 7 ? 0.5 : 0 });
     navigator.getGamepads = () => [{ connected: true, id: 'Test pad (STANDARD GAMEPAD)', axes: [0.8, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => b(i)) }]; });
   await wait(800);
-  console.log('gamepad:', await page.evaluate(() => `yaw rate ${ls.st.av.yaw.toFixed(2)} (stick right → negative), firing ${ls.st.firing.toFixed(2)}, ${((document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText) + '\n' + document.getElementById('hud2').innerText).split('\n').find(l => l.startsWith('Gamepad'))}`));
+  console.log('gamepad:', await page.evaluate(() => `yaw rate ${ls.st.av.yaw.toFixed(2)} (stick right → negative), firing ${ls.st.firing.toFixed(2)}, ${(document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n').find(l => l.startsWith('Gamepad'))}`));
   await page.screenshot({ path: 'handling.png' });
   console.log(logs.join('\n') || 'no errors');
 } finally { await browser.close(); srv.close(); }

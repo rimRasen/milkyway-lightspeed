@@ -7,7 +7,7 @@ try {
     page.on('pageerror', e => logs.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text().slice(0, 200)); });
     await page.setViewport({ width: 1280, height: 720 });
-    await page.goto(`${srv.url}?test=1`);
+    await page.goto(`${srv.url}?test=1&fa=0`);
     await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
     await page.evaluate(t => { const b = ls.solar.bodies.find(x => x.name === t); ls.lookAt(b.pos.map((v, i) => v - ls.ship.x[i])); }, target);
     await wait(800);

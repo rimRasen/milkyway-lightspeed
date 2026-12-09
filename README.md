@@ -32,26 +32,23 @@ then open http://localhost:8000.
 
 ## Controls
 
+Flight assist is on by default: the ship flies where its nose points, the throttle sets a speed, and the engines (no stronger than the selected 1–1000 g) do the rest. Head for a target and it slows down in time to park in front of it; overshoot, turn round, and it comes back. Y switches to pure physics, where turning doesn't change your course and W / S fire the engines.
+
 | Key | |
 |---|---|
+| Hold left mouse | steer like a joystick: move away from where you pressed · arrows also steer · Q / E roll |
+| W / S | faster / slower (assist) · fire the engines (assist off) · X stop · Z full |
+| A / D · R / F | slide left / right · up / down |
+| 1 – 4 | engine power 1 g, 10 g, 100 g, 1000 g |
+| Y | flight assist on / off |
 | / | search stars (name, Bayer or Flamsteed designation in any form, HIP or HD number), planets, the Moon, the Sun · Enter targets and turns you to face it · Shift+Enter flies there |
-| Drag · arrows | steer (turning has momentum; the thrusters damp it out when you let go) · Q / E roll |
-| Right-drag | look around the ship · wheel: camera distance · O: reset |
-| C | chase camera / cockpit |
-| W / S | main engine / nose thrusters while held |
-| Shift / Ctrl | throttle up / down (it stays set) · Z full · X cut |
-| A / D · R / F | slide left / right · up / down (0.2 g side thrusters) |
-| 1 – 4 | engine 1 g, 10 g, 100 g, 1000 g |
-| B | brake: turn tail-first and fire to a stop |
 | Click a name · T | target it · T picks what's in the middle of the screen · N points the nose at it |
-| G | autopilot to the target · M: match its speed · Esc clears |
-| , / . | fast-forward slower / faster |
-| Space | pause |
-| L | light-speed mode (impossible) on / off |
-| V | light-speed view effects on / off |
-| Ctrl+wheel | zoom · − / = fainter / brighter star limit |
-| H | start over near Earth |
-| Gamepad | left stick steers, right stick slides, triggers thrust, bumpers roll, A go, B brake, X target, Y camera, d-pad fast-forward |
+| G · M · Esc | autopilot to the target · match its speed · clear the target |
+| Right-drag | look around the ship · wheel: camera distance · O: reset · C: cockpit |
+| , / . | fast-forward slower / faster · Space: pause |
+| L · V | light-speed mode (impossible) · light-speed view effects |
+| B · H | brake (assist off: turn tail-first and fire) · start over near Earth |
+| Gamepad | sticks steer and slide · triggers faster / slower · bumpers roll · A go · B stop · X target · Y camera · d-pad fast-forward |
 
 ## Tests
 
