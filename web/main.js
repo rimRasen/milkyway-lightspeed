@@ -49,6 +49,7 @@ const [S, meta, ids, sunInfo, radii] = await Promise.all([
 const measuredDiam = new Map(radii.measured.map(([i, d, e, n]) => [i, { d, e, n }]));
 const rotators = new Map((radii.rotators || []).map(r => [r.i, r]));
 scene.add(S.points);
+S.uniforms.uFade.value = 0;
 // Gaia DR3: streamed by region (null if the data hasn't been built)
 const gaia = await makeGaia(scene, S.uniforms);
 const cmb = makeCMB(tableTex, logY(SUN_T));
@@ -961,7 +962,8 @@ function frame(now) {
   cmb.uniforms.uMlim.value = mlim; cmb.uniforms.uPixSr.value = pixSr;
   SHARED.uVdir.value.set(...view.dir); SHARED.uPhi.value = view.phi;
   const { frozen } = solar.update(utNow(ship), ship.x);
-  if (gaia && frameNo % 15 === 0) gaia.update(ship.x);
+  if (gaia) { if (frameNo % 15 === 0) gaia.update(ship.x, st.mlimEff ?? st.mlim); gaia.tick(dtReal); }
+  if (S.uniforms.uFade.value < 1) S.uniforms.uFade.value = Math.min(1, S.uniforms.uFade.value + dtReal / 1.0);   // the sky fades in on load
   placeCamera();
   camera.updateMatrixWorld();
   solar.setView(camera);

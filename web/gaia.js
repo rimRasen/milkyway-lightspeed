@@ -3,7 +3,8 @@
 // stars appear. Built by tools/build_gaia.py.
 import { makeStarPoints } from './stars.js';
 
-const LOD = 4;              // load a node's children when the ship is within LOD × its half-size of the box
+const NEAR = 50;            // ly: always load regions this close (for close-ups, the nearest-star readout)
+const MARGIN = 1.5;         // load a region if its brightest star could be within this many magnitudes of visible
 const MAX_LOADED = 220;     // nodes kept in memory (about 3.6 million stars at most)
 const split = v => { const h = Math.fround(v); return [h, Math.fround(v - h)]; };
 
@@ -26,7 +27,8 @@ export async function makeGaia(scene, shared) {
       const radius = new Float32Array(rad);
       const sp = makeStarPoints({ hi, lo, absmag, teff, radius }, shared);
       scene.add(sp.points);
-      loaded.set(n.id, { n, ...sp, off: hi, absmag, teff, radius, used: lastUse });
+      sp.points.visible = false;
+      loaded.set(n.id, { n, ...sp, off: hi, absmag, teff, radius, used: lastUse, fade: 0, want: true });
     } catch (e) { console.warn('gaia node', n.id, e); }
     loading.delete(n.id);
   }
@@ -37,15 +39,24 @@ export async function makeGaia(scene, shared) {
     return Math.sqrt(s);
   };
 
-  /** Decide which nodes are needed from ship position x (ly), load / drop them, and set their camera uniforms. */
-  function update(x) {
+  /**
+   * Decide which nodes are needed from ship position x (ly) and the current star limit, load / drop them, and
+   * set their camera uniforms. A region is needed only if its brightest star could be seen from here.
+   */
+  function update(x, mlim = 6) {
     lastUse++;
     const want = [];
+    const visible = n => {
+      const d = boxDist(n, x);
+      if (d < NEAR) return true;
+      return n.mbright + 5 * Math.log10(d / 3.261563777) - 5 < mlim + MARGIN;
+    };
     const visit = n => {
       want.push(n);
-      if (boxDist(n, x) < n.h * LOD) for (const k of n.kids) visit(nodes.get(k));
+      for (const k of n.kids) { const c = nodes.get(k); if (visible(c)) visit(c); }
     };
     visit(nodes.get('r'));
+    want.sort((a, b) => boxDist(a, x) - boxDist(b, x));        // nearest regions first
     let started = 0;
     for (const n of want) {
       const l = loaded.get(n.id);
@@ -59,9 +70,8 @@ export async function makeGaia(scene, shared) {
       }
     }
     for (const l of loaded.values()) {
-      const vis = l.used === lastUse;
-      l.points.visible = vis;
-      if (!vis) continue;
+      l.want = l.used === lastUse;
+      if (!l.points.visible && !l.want) continue;
       const [hx, lx] = split(x[0] - l.n.c[0]), [hy, ly] = split(x[1] - l.n.c[1]), [hz, lz] = split(x[2] - l.n.c[2]);
       l.uniforms.uCamHi.value.set(hx, hy, hz); l.uniforms.uCamLo.value.set(lx, ly, lz);
     }
@@ -91,6 +101,14 @@ export async function makeGaia(scene, shared) {
       for (let k = 0; k < l.n.n; k++) fn(keyOf(l.n.id, k), c[0] + o[k * 3], c[1] + o[k * 3 + 1], c[2] + o[k * 3 + 2], l.radius[k], l.teff[k], l.absmag[k]);
     }
   }
+  /** Fade regions in as they arrive and out as they're left behind, instead of popping. */
+  function tick(dt) {
+    for (const l of loaded.values()) {
+      l.fade = Math.max(0, Math.min(1, l.fade + (l.want ? dt / 1.2 : -dt / 0.6)));
+      l.uniforms.uFade.value = l.fade * l.fade * (3 - 2 * l.fade);
+      l.points.visible = l.fade > 0;
+    }
+  }
   const count = () => [...loaded.values()].filter(l => l.points.visible).reduce((s, l) => s + l.n.n, 0);
-  return { index, update, star, name, forEachNear, count, loaded };
+  return { index, update, tick, star, name, forEachNear, count, loaded };
 }
