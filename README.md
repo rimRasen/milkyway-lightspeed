@@ -1,0 +1,59 @@
+# Milky Way Lightspeed
+
+Fly a ship at close to the speed of light among the real stars, and see what relativity really looks like.
+
+Everything you see is real: every star is a catalogued star at its measured position, brightness and colour. Nothing is generated. See [PLAN.md](PLAN.md) for where the project is going.
+
+**Status:** phase 1 of 7 — flight among the ~108,000 nearest well-measured stars and the Solar System.
+
+## What it does now
+
+- **The Solar System** at its real positions today, with real sizes and rotation; Earth and Moon in NASA imagery.
+- **108,404 real stars** (HYG catalogue) in 3D, coloured by their measured temperature. Fly to Betelgeuse and Orion falls apart into a different shape.
+- **Realistic physics.** Thrust from 1 g to 1,000 g. You get ever closer to light speed but never reach it. Two clocks: a year at 1 g from rest takes 1.19 years on Earth; a trip to the galactic centre at 1 g (accelerate, flip, brake) takes about 20 years on board and 26,000 on Earth.
+- **What a fast ship sees:**
+  - the stars crowd into the direction you're heading (aberration)
+  - they shift blue ahead and red behind, brighten and then fade as their light shifts out of the visible range
+  - at around 300× time dilation the Big Bang's afterglow (2.7 K) is shifted into visible light, and the sky ahead glows red, then white
+- **Light-speed mode**, labelled as physically impossible: exactly c, the ship's clock stops.
+
+## Run it
+
+```
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1   # only needed if web/data is missing
+python tools/serve.py
+```
+
+then open http://localhost:8000.
+
+## Controls
+
+| Key | |
+|---|---|
+| Drag | turn the ship · Q / E roll |
+| W / S | thrust forward / backward |
+| B | brake to a stop |
+| 1 – 4 | thrust 1 g, 10 g, 100 g, 1000 g |
+| , / . | fast-forward slower / faster |
+| Space | pause |
+| L | light-speed mode (impossible) on / off |
+| V | relativistic view effects on / off |
+| Wheel | zoom · − / = fainter / brighter star limit |
+| H | start over near Earth |
+
+## Tests
+
+```
+node tests/physics.test.mjs                 # physics against textbook results
+cd tests/browser && npm install && node views.mjs ../../web && node fly.mjs ../../web
+```
+
+The physics tests check, among others: 1 g in light-years per year², a 1 g flip trip to Proxima Centauri (3.54 years on board, 5.87 on Earth) both from the closed form and flown by the integrator, the galactic centre trip, aberration at 0.9 c (a star at 90° appears at 25.84°), Doppler factors, and blackbody colours.
+
+## Code
+
+`web/physics.js` relativistic ship motion and aberration · `web/light.js` blackbody colour and brightness · `web/stars.js` star rendering (positions split into float32 high + low parts for precision anywhere in the galaxy) · `web/cmb.js` the Big Bang afterglow · `web/solar.js` the Solar System · `web/main.js` controls, HUD, labels · `tools/build_data.py` builds the data files.
+
+## Credits
+
+Data sources and licences: [web/data/NOTICE.md](web/data/NOTICE.md). Star data from HYG v4.1 (CC BY-SA 4.0). Code: MIT, see [LICENSE](LICENSE).

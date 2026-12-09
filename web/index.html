@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Milky Way Lightspeed</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 13px/1.45 "Segoe UI", system-ui, sans-serif; color: #dfe6f5; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 10px; top: 10px; pointer-events: none; text-shadow: 0 0 4px #000; min-width: 300px; background: rgba(4, 7, 16, .55); border-radius: 8px; padding: 6px 10px; }
+  #hud .big { font-size: 20px; font-weight: 300; color: #fff; }
+  #hud .row { display: flex; justify-content: space-between; gap: 18px; }
+  #hud .k { color: #8d9bb8; }
+  #hud .warn { color: #ffb36b; }
+  #hud .imp { color: #ff7ad9; }
+  #mode { position: fixed; right: 10px; top: 10px; text-align: right; text-shadow: 0 0 4px #000; pointer-events: none; background: rgba(4, 7, 16, .55); border-radius: 8px; padding: 6px 10px; }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .lb { position: absolute; transform: translate(8px, -50%); white-space: nowrap; font-size: 12px; color: #b9c6e4; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  .lb.pl { color: #ffe3a8; }
+  .lb.pl::before { content: ''; position: absolute; left: -11px; top: 50%; width: 5px; height: 5px; margin-top: -3px; border: 1px solid #ffe3a8; border-radius: 50%; }
+  #help { position: fixed; right: 14px; bottom: 12px; background: rgba(8, 12, 24, .82); border: 1px solid #2a3552; border-radius: 8px; padding: 10px 14px; max-width: 330px; }
+  #help h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #fff; }
+  #help table { border-collapse: collapse; } #help td { padding: 1px 8px 1px 0; vertical-align: top; } #help td:first-child { color: #9fb2dc; white-space: nowrap; }
+  #help .src { margin-top: 8px; color: #7f8aa6; font-size: 11px; }
+  #help.min table, #help.min .src { display: none; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #8d9bb8; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "astronomy-engine": "https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/esm/astronomy.js"
+} }
+</script>
+</head>
+<body>
+<div id="loading">Loading 108,404 real stars…</div>
+<div id="labels"></div>
+<div id="hud"></div>
+<div id="mode"></div>
+<div id="help">
+  <h3>Controls <span style="font-weight:400;color:#7f8aa6">(? to hide)</span></h3>
+  <table>
+    <tr><td>Drag</td><td>turn the ship · Q / E roll</td></tr>
+    <tr><td>W / S</td><td>thrust forward / backward</td></tr>
+    <tr><td>B</td><td>brake to a stop</td></tr>
+    <tr><td>1 – 4</td><td>thrust 1 g, 10 g, 100 g, 1000 g</td></tr>
+    <tr><td>, / .</td><td>fast-forward slower / faster</td></tr>
+    <tr><td>Space</td><td>pause</td></tr>
+    <tr><td>L</td><td>light-speed mode (impossible) on / off</td></tr>
+    <tr><td>V</td><td>light-speed view effects on / off</td></tr>
+    <tr><td>Wheel</td><td>zoom · − / = fainter / brighter star limit</td></tr>
+    <tr><td>H</td><td>start over near Earth (clocks reset)</td></tr>
+  </table>
+  <div class="src">Stars: HYG v4.1 (Hipparcos, Yale, Gliese; CC BY-SA 4.0), only stars with measured distances. Planets: astronomy-engine. Earth: NASA Blue Marble. Moon: NASA LRO / USGS.</div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "name": "milkyway-lightspeed-browser-tests",
+  "private": true,
+  "type": "module",
+  "description": "Headless checks in Microsoft Edge: npm install, then node views.mjs ../../web / node fly.mjs ../../web",
+  "dependencies": { "puppeteer-core": "^24.0.0" }
+}
