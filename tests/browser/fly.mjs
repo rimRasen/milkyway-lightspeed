@@ -15,8 +15,10 @@ try {
   await hud('after 2 s of W at ×10⁶');
   // check against the closed form: thrusting from rest for ship time τ at 1 g gives β = tanh(gτ)
   console.log('   β vs tanh(g·τ_thrust): consistent if β ≈', Math.tanh(1.0323 * s1.tau).toFixed(4), '(τ includes a moment of coasting, so β is a little lower)');
-  await page.keyboard.press('b'); await wait(3000);
-  await hud('after braking');
+  await page.keyboard.press('b');                      // turns tail-first (~2 s), then fires until stopped
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15000 && await page.evaluate(() => Math.hypot(...ls.ship.u) > 0)) await wait(250);
+  await hud(`after braking (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
   await page.keyboard.press('4'); for (let i = 0; i < 3; i++) await page.keyboard.press('.');
   await page.keyboard.down('w'); await wait(1500); await page.keyboard.up('w');
   await hud('1000 g, ×10⁹, 1.5 s');
