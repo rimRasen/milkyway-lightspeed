@@ -147,6 +147,18 @@ def build_sun(raw, web):
     print(f'sun: disc r={r:.0f}px, limb at mu=0.1 is {np.interp(0.1, mus, prof):.2f} of centre, image {when}')
 
 
+# Fast rotators imaged by interferometry: van Belle (2012, A&ARv 20, 51), Table 1 (most complete solution per star).
+# hip: (name, inclination deg, position angle of the pole deg, T pole K, T equator K, R pole Rsun, R equator Rsun, source)
+ROTATORS = {
+    97649: ('Altair', 57.2, -61.8, 8450, 6860, 1.634, 2.029, 'Monnier et al. 2007'),
+    91262: ('Vega', 4.54, 8.6, 9988, 7557, 2.306, 2.873, 'Peterson et al. 2006'),
+    49669: ('Regulus', 86.3, 258, 14520, 11010, 3.22, 4.21, 'Che et al. 2011'),
+    86032: ('Rasalhague', 87.70, -53.88, 9300, 7460, 2.390, 2.871, 'Zhao et al. 2009'),
+    105199: ('Alderamin', 55.70, -178.84, 8588, 6574, 2.162, 2.74, 'Zhao et al. 2009'),
+    746: ('Caph', 19.9, -7.09, 7208, 6167, 3.06, 3.79, 'Che et al. 2011'),
+}
+
+
 def split(v):
     hi = struct.unpack('f', struct.pack('f', v))[0]
     return hi, v - hi
@@ -157,7 +169,7 @@ def main(raw, web):
     os.makedirs(os.path.join(web, 'tex'), exist_ok=True)
     pos, ids, names, radius = array('f'), array('i'), [], array('f')
     jmdc = jmdc_diameters(os.path.join(raw, 'jmdc', 'jmdc.html'))
-    measured, check, unknown = [], [], 0
+    measured, check, unknown, rotators = [], [], 0, []
     skipped_dist = skipped_colour = n = 0
     with open(os.path.join(raw, 'hyg.csv'), newline='', encoding='utf-8') as f:
         for r in csv.DictReader(f):
@@ -178,8 +190,13 @@ def main(raw, web):
             ids.extend([int(r['hip'] or 0), int(r['hd'] or 0)])
             r_calc = radius_from_lt(float(r['absmag']), t) * R_SUN_LY
             hd = int(r['hd'] or 0)
+            hip = int(r['hip'] or 0)
             if sol:
                 rad = R_SUN_LY
+            elif hip in ROTATORS:
+                nm, inc, pa, tp, te, rp, re_, src = ROTATORS[hip]
+                rad = re_ * R_SUN_LY
+                rotators.append({'i': n, 'name': nm, 'inc': inc, 'pa': pa, 'tpole': tp, 'teq': te, 'rpole': rp, 'req': re_, 'source': src})
             elif hd in jmdc:
                 diam, err, cnt = jmdc[hd]
                 rad = diam / 2 * MAS * d * PC_LY
@@ -205,7 +222,9 @@ def main(raw, web):
     with open(os.path.join(web, 'data', 'hyg-radius.bin'), 'wb') as f:
         radius.tofile(f)
     with open(os.path.join(web, 'data', 'radii.json'), 'w') as f:
-        json.dump({'measured': measured, 'source': 'JMMC Measured stellar Diameters Catalogue (JMDC)'}, f, separators=(',', ':'))
+        json.dump({'measured': measured, 'source': 'JMMC Measured stellar Diameters Catalogue (JMDC)', 'rotators': rotators,
+                   'rotators_source': 'van Belle 2012, A&ARv 20, 51, Table 1'}, f, separators=(',', ':'))
+    print(f'rotators: {len(rotators)} fast-spinning stars with measured shapes')
     print(f'radii: {unknown} stars with no reliable radius (shown as points only)')
     if check:
         cs = sorted(check)

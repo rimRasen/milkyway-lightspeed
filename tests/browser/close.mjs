@@ -26,6 +26,8 @@ try {
     ['betelgeuse', `goStar(27989, 4)`],
     ['sirius', `goStar(32349, 5)`],
     ['vega', `goStar(91262, 4)`],
+    ['altair', `goStar(97649, 3.2, [0.2, 0.9, 0.3])`],
+    ['regulus', `goStar(49669, 3.2, [0.5, 0.3, 0.8])`],
   ];
   for (const [name, js] of views) {
     const r = await page.evaluate(js);

@@ -46,6 +46,7 @@ const [S, meta, ids, sunInfo, radii] = await Promise.all([
   fetch('data/radii.json').then(r => r.json()),
 ]);
 const measuredDiam = new Map(radii.measured.map(([i, d, e, n]) => [i, { d, e, n }]));
+const rotators = new Map((radii.rotators || []).map(r => [r.i, r]));
 scene.add(S.points);
 const cmb = makeCMB(tableTex, logY(SUN_T));
 scene.add(cmb.mesh);
@@ -609,7 +610,9 @@ function openPick(t, x, y) {
   let about = '';
   if (t.kind === 'star') {
     const rs = radius[t.i] / 7.3535e-8, md = measuredDiam.get(t.i);
-    about = rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (${md ? 'measured' : 'from brightness and temperature'}) · ${fmtN(Math.round(S.teff[t.i] / 10) * 10)} K` : 'size not reliably known';
+    const ro = rotators.get(t.i);
+    about = ro ? `spins so fast it bulges: ${ro.req}× the Sun's radius at the equator, ${ro.rpole}× at the poles · ${fmtN(ro.tpole)} K at the poles, ${fmtN(ro.teq)} K at the equator (${ro.source})`
+      : rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (${md ? 'measured' : 'from brightness and temperature'}) · ${fmtN(Math.round(S.teff[t.i] / 10) * 10)} K` : 'size not reliably known';
   } else if (T.body) {
     const toSun = T.pos.map(v => -v), toShip = rel.map(v => -v);
     const c = (toSun[0] * toShip[0] + toSun[1] * toShip[1] + toSun[2] * toShip[2]) / (Math.hypot(...toSun) * Math.hypot(...toShip));
@@ -873,7 +876,7 @@ function frame(now) {
   if (frameNo++ % 10 === 0) pickDiscs(pixAng);
   const shown = discList.map(i => {
     const rel = [S.hi[i * 3] + S.lo[i * 3] - ship.x[0], S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - ship.x[1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - ship.x[2]];
-    return { i, rel, r: radius[i], teff: S.teff[i], sun: i === SUN_I };
+    return { i, rel, r: radius[i], teff: S.teff[i], sun: i === SUN_I, rot: rotators.get(i), pos: [S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]] };
   });
   for (const d of shown) {
     const dist = Math.hypot(...d.rel);

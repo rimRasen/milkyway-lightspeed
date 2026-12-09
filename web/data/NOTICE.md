@@ -21,6 +21,8 @@ Built-in values, not files:
 
 - **True colours** where a planet shows no surface to the eye: Venus's cloud deck, Saturn, Titan's haze; Uranus and Neptune after Irwin et al. 2024 (MNRAS 527, 11521), which showed Neptune is only slightly bluer than Uranus.
 - **Polar flattening** of Earth, Mars, Jupiter, Saturn, Uranus and Neptune (measured values).
+- **Fast-spinning stars**: Altair, Vega, Regulus, Rasalhague, Alderamin and Caph are drawn flattened, tilted and hotter at the poles, with the polar and equatorial radii and temperatures, inclination and position angle of the pole from interferometry as tabulated by van Belle (2012, A&ARv 20, 51, Table 1; original studies Monnier et al. 2007, Peterson et al. 2006, Che et al. 2011, Zhao et al. 2009). Temperature between pole and equator is interpolated, not modelled.
+- **Atmospheres**: a glow at the sunlit limb whose strength follows the path length through the air; the colours are what is there (Rayleigh blue for Earth, dust for Mars, haze for Titan and Venus), the profile an approximation, not a radiative-transfer calculation.
 
 - **Planet positions and rotation**: [astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT), from the VSOP87 planetary theory and IAU rotation models.
 - **Cosmic microwave background**: temperature 2.72548 K (Fixsen 2009, ApJ 707, 916); dipole from the Sun's motion, 369.82 km/s towards RA 167.94°, Dec −6.94° (Planck 2018 results I).

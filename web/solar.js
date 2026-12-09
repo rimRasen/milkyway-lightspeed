@@ -83,6 +83,45 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// Atmospheres: a glow at the sunlit limb. The colour is what is there (Rayleigh blue on Earth, dust on Mars,
+// haze on Titan and Venus); the brightness profile is a simple approximation, not a scattering calculation.
+const ATMO = {   // name: [thickness as a fraction of the radius, colour, strength]
+  Earth: [0.016, [0.35, 0.6, 1.0], 1.0], Venus: [0.012, [1.0, 0.95, 0.8], 0.9], Mars: [0.012, [0.95, 0.7, 0.55], 0.35],
+  Titan: [0.12, [0.95, 0.65, 0.3], 1.0], Jupiter: [0.006, [0.9, 0.85, 0.75], 0.4], Saturn: [0.008, [0.95, 0.88, 0.7], 0.4],
+  Uranus: [0.012, [0.7, 0.9, 1.0], 0.5], Neptune: [0.012, [0.55, 0.75, 1.0], 0.5],
+};
+const ATMO_VS = /* glsl */`
+#include <common>
+#include <logdepthbuf_pars_vertex>
+${ABERRATE_GLSL}
+varying vec3 vW, vN;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+  vN = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
+  float D; vec3 s = aberrate(w.xyz, D);
+  gl_Position = projectionMatrix * viewMatrix * vec4(s, 1.0);
+  #include <logdepthbuf_vertex>
+}`;
+const ATMO_FS = /* glsl */`
+#include <logdepthbuf_pars_fragment>
+uniform vec3 uSun, uCol, uCenter; uniform float uK, uRp, uRs;
+varying vec3 vW, vN;
+void main() {
+  #include <logdepthbuf_fragment>
+  vec3 V = normalize(-vW), L = normalize(uSun - vW), N = normalize(vN);
+  // how much atmosphere this line of sight crosses: none at the top, most just above the planet's edge
+  vec3 ray = normalize(vW);
+  float t = dot(uCenter, ray), p2 = max(dot(uCenter, uCenter) - t * t, 0.0);
+  float rs2 = uRs * uRs, rp2 = uRp * uRp;
+  float path = p2 < rp2 ? sqrt(max(rs2 - p2, 0.0)) - sqrt(rp2 - p2) : 2.0 * sqrt(max(rs2 - p2, 0.0));
+  float g0 = path / (2.0 * sqrt(rs2 - rp2));
+  float day = smoothstep(-0.25, 0.35, dot(N, L));
+  float fwd = 1.0 + 1.5 * pow(max(dot(-V, L), 0.0), 8.0);       // brighter looking towards the Sun (forward scattering)
+  float g = pow(g0, 1.5) * day * fwd * uK;
+  gl_FragColor = vec4(uCol * g, 1.0);
+  #include <colorspace_fragment>
+}`;
+
 export function makeSolar(scene, loader, worlds = {}) {
   const sun = new THREE.PointLight(0xffffff, 4.5, 0, 0);
   scene.add(sun);
@@ -108,6 +147,10 @@ export function makeSolar(scene, loader, worlds = {}) {
     return { name, body: A.Body[body], r: rkm * KM_LY, mesh, pos: [0, 0, 0], kind: name === 'Moon' ? 'moon' : name === 'Sun' ? 'star' : 'planet', parent: name === 'Moon' ? 'Earth' : null };
   });
   const byName = Object.fromEntries(bodies.map(b => [b.name, b]));
+  // atmospheres
+  const atmos = [];
+  for (const [name, [h, col, k]] of Object.entries(ATMO)) atmos.push({ name, h, u: { uSun: { value: new THREE.Vector3() }, uCol: { value: new THREE.Vector3(...col) }, uK: { value: k },
+    uCenter: { value: new THREE.Vector3() }, uRp: { value: 1 }, uRs: { value: 1 }, uVdir: SHARED.uVdir, uPhi: SHARED.uPhi } });
   // Earth's clouds: a thin shell just above the surface (NASA GIBS, one day's clouds)
   let clouds = null;
   if (worlds.earth) {
@@ -122,6 +165,11 @@ export function makeSolar(scene, loader, worlds = {}) {
     const b = { name: m.name, r: m.r_km * KM_LY, mesh, pos: [0, 0, 0], kind: 'moon', parent: m.parent, def: m };
     if (!m.galilean && m.r) b.orbit = keplerFromState(m.r, m.v, m.gm, A.MakeTime(new Date(m.epoch + 'T00:00:00Z')).ut);
     bodies.push(b); byName[m.name] = b;
+  }
+  for (const a of atmos) {
+    a.mesh = new THREE.Mesh(sphere, new THREE.ShaderMaterial({ vertexShader: ATMO_VS, fragmentShader: ATMO_FS, uniforms: a.u,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    a.mesh.matrixAutoUpdate = false; a.mesh.frustumCulled = false; scene.add(a.mesh);
   }
   // Saturn's rings
   let ring = null;
@@ -193,6 +241,13 @@ export function makeSolar(scene, loader, worlds = {}) {
       }
       b.mesh.matrix.copy(place(b, rot, cam)); b.mesh.matrixWorldNeedsUpdate = true;
       if (b.name === 'Earth' && clouds) { clouds.matrix.copy(place(b, rot, cam, 1.006)); clouds.matrixWorldNeedsUpdate = true; }
+      const at = atmos.find(a => a.name === b.name);
+      if (at) {
+        at.mesh.matrix.copy(place(b, rot, cam, 1 + at.h)); at.mesh.matrixWorldNeedsUpdate = true;
+        at.u.uSun.value.set(-cam[0] * WORLD, -cam[1] * WORLD, -cam[2] * WORLD);
+        at.u.uCenter.value.set((b.pos[0] - cam[0]) * WORLD, (b.pos[1] - cam[1]) * WORLD, (b.pos[2] - cam[2]) * WORLD);
+        at.u.uRp.value = b.r * WORLD; at.u.uRs.value = b.r * WORLD * (1 + at.h);
+      }
     }
     if (ring) {
       const s = byName.Saturn, z = s.pole, x = new THREE.Vector3(1, 0, 0).cross(z).normalize(), y = z.clone().cross(x);
