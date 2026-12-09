@@ -130,17 +130,25 @@ function forward() { const v = new THREE.Vector3(0, 0, -1).applyQuaternion(shipQ
 const cv = renderer.domElement;
 let drag = null;
 cv.addEventListener('contextmenu', e => e.preventDefault());
-const joyEl = document.getElementById('joy');
 cv.addEventListener('pointerdown', e => {
-  drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, orbit: e.button === 2 || e.shiftKey };
+  drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0, orbit: e.button === 2 || e.shiftKey };
   cv.setPointerCapture(e.pointerId);
+  closePick();
 });
-cv.addEventListener('pointerup', () => { drag = null; joyEl.style.display = 'none'; });
+cv.addEventListener('pointerup', e => {
+  if (drag && !drag.orbit && drag.moved < 5 && performance.now() - drag.t0 < 500) pickAt(e.clientX, e.clientY);
+  drag = null;
+});
 cv.addEventListener('pointermove', e => {
   if (!drag) return;
   const k = camera.fov * Math.PI / 180 / innerHeight, dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k;
+  drag.moved += Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
   if (drag.orbit && st.cam === 'chase') {          // look around the ship
     st.orbit.yaw -= dx * 2; st.orbit.pitch = Math.max(-1.45, Math.min(1.45, st.orbit.pitch - dy * 2));
+  } else if (drag.moved >= 5) {                   // steer: the ship turns exactly as far as the mouse moves
+    turn(dx, dy, 0); st.av.yaw = st.av.pitch = 0;
+    st.turnIn.yaw += -dx * 40; st.turnIn.pitch += dy * 40;
+    cancelAuto(); st.facing = false; st.lock = null;
   }
   drag = { ...drag, x: e.clientX, y: e.clientY };
 });
@@ -170,7 +178,7 @@ addEventListener('keydown', e => {
   else if (k === 'y') { st.fa = !st.fa; st.brake = false; st.msg = { text: st.fa ? 'Flight assist on: the ship flies where it points' : 'Flight assist off: pure physics, turning does not change your course', until: performance.now() + 3000 }; }
   else if (k === 't') targetNearestCentre();
   else if (k === 'g') engageAuto();
-  else if (k === 'escape') { cancelAuto(); st.target = null; }
+  else if (k === 'escape') { if (pickEl.style.display !== 'none') closePick(); else { cancelAuto(); st.target = null; } }
   else if (k === 'l') {
     cancelAuto();
     ship.light = !ship.light;
@@ -220,21 +228,12 @@ function readInputs() {
     pad.prev = gp.buttons.map(b => b.pressed);
     st.gamepad = gp.id;
   } else st.gamepad = null;
-  // mouse joystick: hold the left button and move away from where you pressed; further = faster turn
-  if (drag && !drag.orbit) {
-    const R = 130, dx = drag.x - drag.x0, dy = drag.y - drag.y0, r = Math.hypot(dx, dy);
-    const k = r < 6 ? 0 : Math.min(1, (r - 6) / R) / r;
-    inp.yaw += -dx * k; inp.pitch += -dy * k;
-    joyEl.style.display = r > 6 ? '' : 'none';
-    joyEl.style.left = drag.x0 + 'px'; joyEl.style.top = drag.y0 + 'px';
-    joyEl.querySelector('.stick').style.transform = `translate(${dx * Math.min(1, R / Math.max(r, 1))}px, ${dy * Math.min(1, R / Math.max(r, 1))}px)`;
-  }
   for (const a of ['yaw', 'pitch', 'roll', 'sx', 'sy']) inp[a] = Math.max(-1, Math.min(1, inp[a]));
   return inp;
 }
 
 // rotation with inertia: input accelerates the turn, and with no input the RCS damps it out ("flight assist")
-const ROT = { acc: 2.6, max: 1.1, maxRoll: 1.6, damp: 3.2 };
+const ROT = { acc: 9, max: 1.1, maxRoll: 1.6, damp: 12 };
 function rotate(inp, dtReal) {
   const av = st.av;
   for (const [a, max] of [['yaw', ROT.max], ['pitch', ROT.max], ['roll', ROT.maxRoll]]) {
@@ -577,6 +576,59 @@ function drawTarget(view) {
     (ap ? `<span class="ap">Autopilot: ${ap}</span>` : `<span class="k">${eta(T)} · G: go · N: face it · Esc: clear</span>`);
 }
 
+// ---------- click on something: a menu of what to do with it ----------
+const pickEl = document.getElementById('pick');
+function pickAt(x, y) {
+  const view = viewState();
+  let best = null, bd = 16;                       // px
+  const near = (t, rel, bonus = 0) => { const s = screenOf(rel, view); if (!s) return; const d = Math.hypot(s[0] - x, s[1] - y) - bonus; if (d < bd) { bd = d; best = t; } };
+  if (Math.hypot(...ship.x) < 0.05) for (const b of solar.bodies) {
+    const rel = b.pos.map((v, i) => v - ship.x[i]), d = Math.hypot(...rel);
+    const rPx = (b.name === 'Sun' ? radius[SUN_I] : b.r) / d / (camera.fov * Math.PI / 180 / innerHeight);   // clicking anywhere on the disc counts
+    near({ kind: 'body', name: b.name }, rel, rPx + 4);
+  }
+  // stars bright enough to see from here
+  const lim = st.mlimEff ?? st.mlim;
+  for (let i = 0; i < S.n; i++) {
+    const a = apparentMag(i, view);
+    if (a.m > lim || a.d < 1e-12) continue;
+    const rPx = radius[i] / a.d / (camera.fov * Math.PI / 180 / innerHeight);
+    near({ kind: 'star', i }, a.p, Math.max(0, rPx) + Math.max(0, (lim - a.m) * 0.8));   // brighter stars are easier to hit
+  }
+  if (best) openPick(best, x, y);
+}
+function openPick(t, x, y) {
+  const T = targetInfo(t); if (!T) return;
+  const rel = T.pos.map((v, i) => v - ship.x[i]), d = Math.hypot(...rel);
+  let about = '';
+  if (t.kind === 'star') {
+    const rs = radius[t.i] / 7.3535e-8, md = measuredDiam.get(t.i);
+    about = rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (${md ? 'measured' : 'from brightness and temperature'}) · ${fmtN(Math.round(S.teff[t.i] / 10) * 10)} K` : 'size not reliably known';
+  } else if (T.body) {
+    const toSun = T.pos.map(v => -v), toShip = rel.map(v => -v);
+    const c = (toSun[0] * toShip[0] + toSun[1] * toShip[1] + toSun[2] * toShip[2]) / (Math.hypot(...toSun) * Math.hypot(...toShip));
+    about = `${fmtN(T.r * P.LY_M / 1000, 0)} km radius · ${Math.round((1 + c) / 2 * 100)}% of its face lit from here`;
+  } else about = `${fmtN(T.r * P.LY_M / 1000, 0)} km radius`;
+  pickEl.querySelector('.nm').textContent = T.name;
+  pickEl.querySelector('.ab').textContent = about;
+  pickEl.querySelector('.ds').textContent = `${fmtDist(Math.max(0, d - T.r))} away · ${eta(T)}`;
+  pickEl.querySelector('[data-a=match]').style.display = T.body ? '' : 'none';
+  pickEl._t = t;
+  pickEl.style.display = '';
+  const w = pickEl.offsetWidth, h = pickEl.offsetHeight;
+  pickEl.style.left = Math.min(innerWidth - w - 8, x + 14) + 'px';
+  pickEl.style.top = Math.min(innerHeight - h - 8, Math.max(8, y - 10)) + 'px';
+}
+function closePick() { pickEl.style.display = 'none'; }
+pickEl.addEventListener('click', e => {
+  const a = e.target.dataset.a; if (!a) return;
+  const t = pickEl._t; closePick();
+  setTarget(t);
+  if (a === 'point') st.facing = true;
+  else if (a === 'go') engageAuto();
+  else if (a === 'match') engageAuto(true);
+});
+
 // ---------- view: what the ship sees ----------
 function viewState() {
   const ul = Math.hypot(...ship.u);
@@ -587,7 +639,7 @@ const split = v => { const h = Math.fround(v); return [h, Math.fround(v - h)]; }
 
 // ---------- labels ----------
 const lbRoot = document.getElementById('labels');
-lbRoot.addEventListener('click', e => { const el = e.target.closest('.lb'); if (el && el._tgt) setTarget(el._tgt); });
+lbRoot.addEventListener('click', e => { const el = e.target.closest('.lb'); if (el && el._tgt) openPick(el._tgt, e.clientX, e.clientY); });
 const pool = [];
 const placed = [];
 let labelled = [];
@@ -854,5 +906,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');

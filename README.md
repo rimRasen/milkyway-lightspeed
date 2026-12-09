@@ -36,13 +36,14 @@ Flight assist is on by default: the ship flies where its nose points, the thrott
 
 | Key | |
 |---|---|
-| Hold left mouse | steer like a joystick: move away from where you pressed · arrows also steer · Q / E roll |
+| Drag | steer: the ship turns exactly as far as the mouse moves · arrows also steer · Q / E roll |
+| Click | a star, planet or name: a card with what it is, how far, the trip time, and Point ship at it / Fly there / Match speed / Just target |
 | W / S | faster / slower (assist) · fire the engines (assist off) · X stop · Z full |
 | A / D · R / F | slide left / right · up / down |
 | 1 – 4 | engine power 1 g, 10 g, 100 g, 1000 g |
 | Y | flight assist on / off |
 | / | search stars (name, Bayer or Flamsteed designation in any form, HIP or HD number), planets, the Moon, the Sun · Enter targets and turns you to face it · Shift+Enter flies there |
-| Click a name · T | target it · T picks what's in the middle of the screen · N points the nose at it |
+| T · N | target what's in the middle of the screen · point the nose at the target |
 | G · M · Esc | autopilot to the target · match its speed · clear the target |
 | Right-drag | look around the ship · wheel: camera distance · O: reset · C: cockpit |
 | , / . | fast-forward slower / faster · Space: pause |

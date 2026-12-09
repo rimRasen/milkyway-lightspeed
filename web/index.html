@@ -34,9 +34,11 @@
   #tmark .ap { color: #8dffb0; }
   #mode .msg { color: #8dffb0; margin-top: 2px; }
   #hud .ok { color: #8dffb0; }
-  #joy { position: fixed; pointer-events: none; z-index: 3; }
-  #joy .ring { position: absolute; left: -130px; top: -130px; width: 260px; height: 260px; border-radius: 50%; border: 1px solid rgba(127, 212, 255, .25); }
-  #joy .stick { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; background: rgba(127, 212, 255, .7); }
+  #pick { position: fixed; z-index: 6; background: rgba(8, 12, 24, .94); border: 1px solid #2f4a7a; border-radius: 8px; padding: 8px 10px; max-width: 320px; }
+  #pick .nm { color: #fff; font-size: 14px; font-weight: 600; } #pick .ab, #pick .ds { color: #9fb2dc; font-size: 12px; margin-top: 2px; }
+  #pick .bt { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #pick button { font: inherit; font-size: 12px; padding: 4px 9px; border-radius: 6px; border: 1px solid #3d5a8f; background: #14213d; color: #dfe6f5; cursor: pointer; }
+  #pick button:hover { background: #1f3360; } #pick button[data-a=point] { border-color: #4a9; color: #bff5d6; } #pick button[data-a=go] { border-color: #3c6; color: #8dffb0; }
   #search { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); width: min(460px, 70vw); z-index: 5; }
   #search input { width: 100%; box-sizing: border-box; padding: 8px 12px 8px 34px; border-radius: 8px; border: 1px solid #2a3552;
     background: rgba(8, 12, 24, .88) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238d9bb8' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l4 4'/%3E%3C/svg%3E") 10px 50% no-repeat;
@@ -68,7 +70,8 @@
 <div id="loading">Loading 108,404 real stars…</div>
 <div id="labels"></div>
 <div id="search"><input id="q" placeholder="Search stars, planets, HIP or HD numbers…  ( / )" autocomplete="off" spellcheck="false"><ul id="qr"></ul></div>
-<div id="joy" style="display:none"><div class="ring"></div><div class="stick"></div></div>
+<div id="pick" style="display:none"><div class="nm"></div><div class="ab"></div><div class="ds"></div>
+  <div class="bt"><button data-a="point">Point ship at it</button><button data-a="go">Fly there</button><button data-a="match">Match speed</button><button data-a="target">Just target</button></div></div>
 <div id="tmark" style="display:none"><div class="box"></div><div class="arrow"></div><div class="tx"></div></div>
 <div id="hud"></div>
 <div id="hud2"></div>
@@ -76,13 +79,14 @@
 <div id="help">
   <h3>Controls <span style="font-weight:400;color:#7f8aa6">(? to hide)</span></h3>
   <table>
-    <tr><td>Hold left mouse</td><td>steer like a joystick: move away from where you pressed · arrows also steer · Q / E roll</td></tr>
+    <tr><td>Drag</td><td>steer (left mouse) · arrows also steer · Q / E roll</td></tr>
+    <tr><td>Click</td><td>a star, planet or name: point at it, fly there, match speed, or target</td></tr>
     <tr><td>W / S</td><td>faster / slower (flight assist sets the speed; X stops)</td></tr>
     <tr><td>A / D · R / F</td><td>slide left / right · up / down</td></tr>
     <tr><td>1 – 4</td><td>engine power 1 g, 10 g, 100 g, 1000 g</td></tr>
     <tr><td>Y</td><td>flight assist on / off (off: pure physics, W/S fire the engines)</td></tr>
     <tr><td>/</td><td>search · Enter targets · Shift+Enter flies there</td></tr>
-    <tr><td>Click a name · T</td><td>target it · N points the nose at it</td></tr>
+    <tr><td>T · N</td><td>target what's mid-screen · point the nose at the target</td></tr>
     <tr><td>G · M · Esc</td><td>autopilot there · match its speed · clear target</td></tr>
     <tr><td>Right-drag</td><td>look around the ship · wheel: distance · O reset · C cockpit</td></tr>
     <tr><td>, / .</td><td>fast-forward slower / faster · Space pause</td></tr>
