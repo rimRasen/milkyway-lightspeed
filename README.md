@@ -50,7 +50,7 @@ Flight assist is on by default: the ship flies where its nose points, the thrott
 | G · M · Esc | autopilot to the target · match its speed · clear the target |
 | Right-drag | look around the ship · wheel: camera distance · O: reset · C: cockpit |
 | , / . | fast-forward slower / faster · Space: pause |
-| L · V | light-speed mode (impossible) · light-speed view effects |
+| L · V · K | light-speed mode (impossible) · light-speed view effects · real glare (near a bright star the sky stays visible unless K is on) |
 | B · H | brake (assist off: turn tail-first and fire) · start over near Earth |
 | Gamepad | sticks steer and slide · triggers faster / slower · bumpers roll · A go · B stop · X target · Y camera · d-pad fast-forward |
 

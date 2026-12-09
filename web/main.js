@@ -195,6 +195,7 @@ addEventListener('keydown', e => {
   else if (k === '?') document.getElementById('help').classList.toggle('min');
   else if (k === '/') { e.preventDefault(); qInput.focus(); qInput.select(); }
   else if (k === 'n') { st.facing = !!st.target; cancelAuto(); }
+  else if (k === 'k') { st.realGlare = !st.realGlare; st.msg = { text: st.realGlare ? 'Real glare: a bright star blacks out the sky, as it would for your eyes' : 'Sky kept visible near bright stars', until: performance.now() + 3000 }; }
   else if (k === 'x') st.throttle = 0;
   else if (k === 'z') st.throttle = 1;
   else if (k === 'm') engageAuto(true);
@@ -797,7 +798,8 @@ function drawHud(now, frozen) {
     sunInfo && radius[SUN_I] / Math.hypot(...ship.x) > 4 * camera.fov * Math.PI / 180 / innerHeight && screenOf(ship.x.map(v => -v), viewState())
       ? `<div class="k">The Sun's surface: NASA SDO image of ${new Date(sunInfo.image_time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</div>` : '',
     st.tPeak > 700 ? `<div class="k">Sky ahead: the Big Bang afterglow, shifted to ${fmtN(Math.round(st.tPeak / 10) * 10)} K</div>` : '',
-    st.adapted ? `<div class="k">${st.dazzle ? `Dazzled by ${st.dazzle}: faint things can't be seen` : 'Eyes adapted to the glow: faint stars are washed out'}</div>` : '',
+    st.dazzle ? `<div class="k">${st.realGlare ? `Dazzled by ${st.dazzle}: the rest of the sky is too faint to see (K: keep the sky visible)` : `Near ${st.dazzle}: sky slightly dimmed by its glare (K: real glare)`}</div>`
+      : st.adapted ? '<div class="k">Eyes adapted to the glow: faint stars are washed out</div>' : '',
     Math.hypot(...ship.x) > 150000 ? '<div class="warn">Outside the Milky Way: nothing out here is in the data yet. H to go home.</div>' : '',
     frozen ? '<div class="warn">Planet positions are only computed within 4,000 years of 2000.</div>' : '',
   ].join('');
@@ -871,6 +873,7 @@ function frame(now) {
   const pixSr = (camera.fov * Math.PI / 180 / (innerHeight * renderer.getPixelRatio())) ** 2;
   const tPeak = peakT(view.phi), mPeak = SUN_MAG - 2.5 * (logY(tPeak) - logY(SUN_T)) - 2.5 * Math.log10(pixSr / SUN_SR);
   let mlim = Math.min(st.mlim, mPeak + 1.19), dazzle = null;
+  const skyBase = mlim;          // what the sky would be without a bright star in view
   // stars close enough to show as discs; the eye adapts to the brightest disc in view
   const pixAng = camera.fov * Math.PI / 180 / innerHeight;
   if (frameNo++ % 10 === 0) pickDiscs(pixAng);
@@ -887,7 +890,11 @@ function frame(now) {
   }
   discs.update(shown, utNow(ship));
   S.uniforms.uPixAng.value = pixAng;
-  discs.shared.uVdir.value.set(...view.dir); discs.shared.uPhi.value = view.phi; discs.shared.uMlim.value = mlim; discs.shared.uPixSr.value = pixSr;
+  // A star in view gets its own exposure, so its surface looks right. The rest of the sky is only dimmed a
+  // little, so you can still see where you are; K switches to what an eye would really get (the sky goes black).
+  const discMlim = mlim;
+  if (!st.realGlare && dazzle) mlim = Math.max(mlim, skyBase - 1.5);
+  discs.shared.uVdir.value.set(...view.dir); discs.shared.uPhi.value = view.phi; discs.shared.uMlim.value = discMlim; discs.shared.uPixSr.value = pixSr;
   st.tPeak = tPeak; st.mlimEff = mlim; st.adapted = mlim < st.mlim - 0.05; st.dazzle = dazzle;
   S.uniforms.uVdir.value.set(...view.dir); S.uniforms.uPhi.value = view.phi; S.uniforms.uMlim.value = mlim;
   Object.assign(cmb.uniforms.uPhi, { value: view.phi }); cmb.uniforms.uVdir.value.set(...view.dir);
