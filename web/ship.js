@@ -87,6 +87,21 @@ export function buildShip() {
   const plumeGlow = glowSprite(0x9ec2ff, 22); plumeGlow.position.z = 29; ship.add(plumeGlow);
   const engineLight = new THREE.PointLight(0xaac8ff, 0, 120, 2); engineLight.position.z = 32; ship.add(engineLight);
 
+  // four retro-rockets near the nose, pointing forward, for braking while facing where you're going
+  const retros = [];
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + i * Math.PI / 2, x = Math.cos(a) * 3.0, y = Math.sin(a) * 3.0;
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 3.2, 16), darkMat);
+    pod.rotation.x = Math.PI / 2; pod.position.set(x, y, -16); ship.add(pod);
+    const noz = lathe([[0.35, -17.5], [0.5, -18.3], [0.8, -19.4]], new THREE.MeshStandardMaterial({ color: 0x5a5f68, metalness: 0.8, roughness: 0.35, side: THREE.DoubleSide }), 24);
+    noz.position.set(x, y, 0); ship.add(noz);
+    const pl = new THREE.Mesh(plumeGeo, new THREE.ShaderMaterial({ vertexShader: PLUME_VS, fragmentShader: PLUME_FS, uniforms: { uPower: { value: 0 }, uTime: plumeU.uTime },
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    pl.rotation.y = Math.PI; pl.position.set(x, y, -19.3); ship.add(pl);
+    const gl = glowSprite(0x9ec2ff, 4); gl.position.set(x, y, -20); ship.add(gl);
+    retros.push({ pl, gl });
+  }
+
   // rotating ring on four spokes
   const ring = new THREE.Group(); ring.position.z = -4;
   ring.add(new THREE.Mesh(new THREE.TorusGeometry(8.5, 0.9, 16, 96), hullMat));
@@ -133,7 +148,14 @@ export function buildShip() {
 
   let t = 0;
   /** power: 0..1 main engine; turn: {yaw, pitch, roll} in −1..1 for the RCS puffs; reverse: firing the nose thrusters */
-  function update(dt, { power = 0, turn = { yaw: 0, pitch: 0, roll: 0 }, reverse = false, strafe = { x: 0, y: 0 } }) {
+  let retroPower = 0;
+  function update(dt, { power = 0, retro = 0, turn = { yaw: 0, pitch: 0, roll: 0 }, reverse = false, strafe = { x: 0, y: 0 } }) {
+    retroPower += (retro - retroPower) * Math.min(1, dt * 8);
+    for (const r of retros) {
+      r.pl.material.uniforms.uPower.value = retroPower;
+      r.pl.scale.set(0.24, 0.24, 2 + 14 * retroPower); r.pl.visible = retroPower > 0.01;
+      r.gl.material.opacity = retroPower; r.gl.scale.setScalar(3 + 6 * retroPower);
+    }
     t += dt;
     plumeU.uPower.value += (power - plumeU.uPower.value) * Math.min(1, dt * 8);
     plumeU.uTime.value = t;

@@ -425,7 +425,9 @@ function engageAuto(matchOnly = false) {
   const tv = st.target.kind === 'body' && st.target.name !== 'Sun' ? solar.velAt(st.target.name, utNow(ship)) : [0, 0, 0];
   const relMoving = Math.hypot(...ship.u.map((v, i) => v - tv[i])) > 1e-9;
   if (matchOnly && !relMoving) { st.msg = { text: `Already moving with ${T.name}`, until: performance.now() + 2000 }; return; }
-  st.ap = { t: st.target, phase: relMoving ? 'flip' : 'turn', stopFirst: relMoving, matchOnly,
+  // with flight assist the ship keeps its nose on the target and brakes with its forward retro-rockets;
+  // without it, it flips round and brakes with the main engine, as a real spacecraft would
+  st.ap = { t: st.target, phase: relMoving ? (st.fa ? 'brake' : 'flip') : 'turn', stopFirst: relMoving, matchOnly, retro: st.fa,
             warp: Math.min(1e10, Math.max(1, trip.tau * P.YEAR_S / 12)), tries: 0, trip };
 }
 function autopilot(dtReal) {
@@ -479,20 +481,23 @@ function autopilotIn(ship, T, dtReal) {
           if (left(ship) > 0) lo = mid; else hi = mid;
         }
         Object.assign(ship, JSON.parse(JSON.stringify(save))); P.step(ship, a, n, lo);
-        ap.phase = 'flip';
+        ap.phase = ap.retro ? 'brake' : 'flip';
         return;
       }
       rem -= h;
     }
     return;
   }
-  // brake: main engine against the velocity until the ship is at rest
+  // brake: thrust against the velocity until the ship is at rest — main engine after a flip, or the
+  // retro-rockets with the nose still on the target
+  if (ap.retro) st.firing = -1;
   for (let k = 0; k < 64 && rem > 0 && ship.t < tEnd; k++) {
     const ul = Math.hypot(...ship.u);
     if (ul === 0) break;
     const h = Math.min(rem, (tEnd - ship.t) / P.gammaOf(ship.u), 1 / a);
     const n = ship.u.map(v => -v / ul);
-    slewToward(n, 0.05, 1);
+    if (ap.retro) { const r = relOf(), d = Math.hypot(...r); if (d > 0) slewToward(r.map(v => v / d), 0.05, 1); }
+    else slewToward(n, 0.05, 1);
     if (P.step(ship, a, n, h, true)) break;
     rem -= h;
   }
@@ -779,7 +784,7 @@ function drawHud(now, frozen) {
     <div class="big">${fmtSpeed()}</div>
     ${relSpeedRow()}
     ${row('Time on board', ship.light ? '<span class="imp">stopped</span>' : g < 1.0000001 ? 'runs normally' : fmtFactor(g) + '× slower than Earth')}
-    ${ship.light ? '' : `<div class="row"><span class="k">${st.fa ? 'Throttle' : 'Engine'} ${THRUST[st.thrustI]} g</span><span class="thr"><i style="width:${Math.round(Math.max(st.throttle, st.firing > 0 ? st.firing : 0) * 100)}%"></i></span><span>${st.brake ? 'braking' : thrusting ? (st.firing < 0 ? 'nose jets' : Math.round(Math.max(st.throttle, st.firing) * 100) + '%') : st.throttle ? Math.round(st.throttle * 100) + '%' : 'off'}</span></div>`}
+    ${ship.light ? '' : `<div class="row"><span class="k">${st.fa ? 'Throttle' : 'Engine'} ${THRUST[st.thrustI]} g</span><span class="thr"><i style="width:${Math.round(Math.max(st.throttle, st.firing > 0 ? st.firing : 0) * 100)}%"></i></span><span>${st.brake ? 'braking' : thrusting ? (st.firing < 0 ? 'retro-rockets' : Math.round(Math.max(st.throttle, st.firing) * 100) + '%') : st.throttle ? Math.round(st.throttle * 100) + '%' : 'off'}</span></div>`}
     ${st.fa && !ship.light ? row('Flight assist', `set to ${fmtU(st.uSet)}${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : st.reachIn > 1 / P.YEAR_S ? ` <span class="k">· there in ${fmtDur(st.reachIn)}</span>` : ''}`) : row('Flight assist', '<span class="k">off (Y)</span>')}
     ${row('Fast-forward', st.ap ? (w === 0 ? 'held while turning' : `×${fmtFactor(w)} (autopilot)`) : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` · 1 s = ${fmtDur(w / P.YEAR_S)}${limited ? ' <span class="k">(eased)</span>' : ''}`)}
     ${st.gamepad ? `<div class="k small">Gamepad: ${st.gamepad.replace(/\(.*\)/, '').slice(0, 40)}</div>` : ''}`;
@@ -891,7 +896,8 @@ function frame(now) {
   renderer.clear();
   renderer.render(scene, camera);
   if (st.cam === 'chase') {
-    craft.update(dtReal, { power: st.firing > 0 ? (0.35 + 0.65 * st.thrustI / 3) * (0.4 + 0.6 * st.firing) : 0, reverse: st.firing < 0, strafe: st.strafe,
+    craft.update(dtReal, { power: st.firing > 0 ? (0.35 + 0.65 * st.thrustI / 3) * (0.4 + 0.6 * st.firing) : 0,
+      retro: st.firing < 0 ? 0.45 + 0.55 * st.thrustI / 3 : 0, strafe: st.strafe,
       turn: { yaw: clamp1(st.turnIn.yaw), pitch: clamp1(st.turnIn.pitch), roll: clamp1(st.turnIn.roll) } });
     lightShip();
     renderer.clearDepth();
