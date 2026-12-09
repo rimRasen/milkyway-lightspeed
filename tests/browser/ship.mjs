@@ -23,7 +23,7 @@ try {
   const mid = await page.evaluate(() => { const f = ls.forward(), u = ls.ship.u, l = Math.hypot(...u); return { c: l ? (f[0]*u[0]+f[1]*u[1]+f[2]*u[2]) / l : null, firing: ls.st.firing }; });
   await snap('braking', `facing·velocity before ${before.toFixed(2)}, during brake ${mid.c?.toFixed(2)} (−1 = tail-first), firing ${mid.firing}`);
   await wait(4000);
-  console.log('after brake:', await page.evaluate(() => document.getElementById('hud').innerText.split('\n')[0]));
+  console.log('after brake:', await page.evaluate(() => (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n')[0]));
   await page.keyboard.press('c'); await snap('cockpit', 'cockpit view');
   await page.keyboard.press('c');
   await page.evaluate(() => { const o = [0.1305, 0.9914, 0]; ls.lookAt(o); const u = Math.sinh(Math.atanh(0.9)); ls.ship.u = o.map(v => v * u); });

@@ -31,8 +31,8 @@ try {
     const r = await page.evaluate(js);
     await wait(1500);
     await page.screenshot({ path: `c_${name}.png` });
-    const h = await page.evaluate(() => document.getElementById('hud').innerText.split('\n').filter(l => /Nearest|From the Sun|Eyes/.test(l) || l.startsWith('Nearest')).join(' | '));
-    console.log(name.padEnd(12), r, '|', (await page.evaluate(() => document.getElementById('hud').innerText.replace(/\n+/g, ' ').match(/Nearest star (.*?) Engine/)?.[1])) );
+    const h = await page.evaluate(() => (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n').filter(l => /Nearest|From the Sun|Eyes/.test(l) || l.startsWith('Nearest')).join(' | '));
+    console.log(name.padEnd(12), r, '|', (await page.evaluate(() => (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n').map((l, i, a) => l === 'Nearest star' ? a[i + 1] : null).find(Boolean))) );
   }
   console.log(logs.join('\n') || 'no errors');
 } finally { await browser.close(); srv.close(); }

@@ -7,7 +7,7 @@ try {
   await page.setViewport({ width: 1280, height: 720 });
   await page.goto(`${srv.url}?test=1`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
-  const hud = async l => console.log(l.padEnd(28), '|', (await page.evaluate(() => document.getElementById('hud').innerText)).split('\n').slice(0, 9).join(' | '));
+  const hud = async l => console.log(l.padEnd(28), '|', (await page.evaluate(() => (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText))).split('\n').slice(0, 9).join(' | '));
   const state = () => page.evaluate(() => ({ b: ls.P.betaOf(ls.ship.u), tau: ls.ship.tau, t: ls.ship.t }));
   for (let i = 0; i < 6; i++) await page.keyboard.press('.');        // fast-forward ×1,000,000
   await page.keyboard.down('w'); await wait(2000); await page.keyboard.up('w');

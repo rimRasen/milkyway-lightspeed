@@ -18,7 +18,7 @@ try {
     const r = await page.evaluate(js);
     await wait(1500);
     await page.screenshot({ path: `v_${name}.png` });
-    console.log(name, r || '', '|', await page.evaluate(() => document.getElementById('hud').innerText.split('\n').slice(0, 7).join(' | ')));
+    console.log(name, r || '', '|', await page.evaluate(() => (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n').slice(0, 7).join(' | ')));
   }
   const fps = await page.evaluate(() => new Promise(res => { let n = 0; const t0 = performance.now(); const f = () => { if (++n === 120) res(120000 / (performance.now() - t0)); else requestAnimationFrame(f); }; requestAnimationFrame(f); }));
   console.log('frames per second (headless):', fps.toFixed(0));

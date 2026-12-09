@@ -8,6 +8,7 @@ import { table, makeLogY } from './light.js';
 import { makeCMB, peakT, SUN_T, SUN_MAG, SUN_SR } from './cmb.js';
 import { makeStarDiscs } from './stardisc.js';
 import { buildShip } from './ship.js';
+import { buildIndex, query } from './search.js';
 import { rgb } from './light.js';
 
 const q = new URLSearchParams(location.search);
@@ -57,6 +58,40 @@ const names = new Map(meta.names.map(([i, name, des]) => [i, { name, des }]));
 const SUN_I = meta.names.find(([, n]) => n === 'Sun')[0];
 const named = meta.names.map(([i]) => i);
 document.getElementById('loading').remove();
+// ---------- search ----------
+const BODY_NAMES = ['Sun', 'Mercury', 'Venus', 'Earth', 'Moon', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
+const searchIndex = buildIndex({ names: meta.names, ids, count: S.n, bodies: BODY_NAMES,
+  mag: i => S.absmag[i] + 5 * Math.log10(Math.max(Math.hypot(S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]) / P.PC_LY, 1e-9)) - 5 });
+const qInput = document.getElementById('q'), qList = document.getElementById('qr');
+let qResults = [], qSel = 0;
+function renderResults() {
+  qList.innerHTML = '';
+  qResults.forEach((r, n) => {
+    const T = targetInfo(r.target), d = Math.hypot(...T.pos.map((v, i) => v - ship.x[i]));
+    const li = document.createElement('li'); if (n === qSel) li.className = 'sel';
+    li.innerHTML = `<div><div class="nm"></div><div class="sb"></div></div><div class="rt"><span class="ds"></span><button class="go" title="Autopilot there">Go</button></div>`;
+    li.querySelector('.nm').textContent = r.label; li.querySelector('.sb').textContent = r.sub;
+    li.querySelector('.ds').textContent = fmtDist(Math.max(0, d - T.r));
+    li.addEventListener('mousedown', e => { e.preventDefault(); pickResult(n, e.target.classList.contains('go')); });
+    qList.appendChild(li);
+  });
+  if (qResults.length) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = 'Enter: target · Shift+Enter or Go: fly there · Esc: close'; qList.appendChild(h); }
+}
+function pickResult(n, go) {
+  const r = qResults[n]; if (!r) return;
+  setTarget(r.target);
+  qInput.blur(); qInput.value = ''; qResults = []; renderResults();
+  if (go) engageAuto(); else st.facing = true;           // turn to face it, so it's in front of you
+}
+qInput.addEventListener('input', () => { qResults = query(searchIndex, qInput.value); qSel = 0; renderResults(); });
+qInput.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { qSel = Math.min(qResults.length - 1, qSel + 1); renderResults(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { qSel = Math.max(0, qSel - 1); renderResults(); e.preventDefault(); }
+  else if (e.key === 'Enter') pickResult(qSel, e.shiftKey);
+  else if (e.key === 'Escape') { qInput.value = ''; qResults = []; renderResults(); qInput.blur(); }
+  e.stopPropagation();
+});
+qInput.addEventListener('blur', () => setTimeout(() => { qResults = []; renderResults(); }, 150));
 
 // ---------- time and ship ----------
 const ut0 = A.MakeTime(q.has('t') ? new Date(q.get('t')) : new Date()).ut;       // days since J2000 at the start
@@ -85,6 +120,7 @@ const st = {
   thrustI: 0, warpI: num('warp', 0), paused: false, fx: q.get('fx') !== '0', brake: false,
   keys: new Set(), mlim: num('mlim', 6), lightPhi: Math.atanh(0.99999),
   cam: q.get('cam') || 'chase', orbit: { yaw: 0, pitch: 0 }, dist: num('dist', 75), turnIn: { yaw: 0, pitch: 0, roll: 0 }, firing: 0,
+  av: { yaw: 0, pitch: 0, roll: 0 }, throttle: 0, strafe: { x: 0, y: 0 },
 };
 if (q.get('light') === '1') { ship.light = true; ship.ldir = forward(); }
 
@@ -116,6 +152,7 @@ cv.addEventListener('wheel', e => {
   else { camera.fov = Math.min(120, Math.max(0.5, camera.fov * Math.exp(e.deltaY * 0.001))); camera.updateProjectionMatrix(); }
 }, { passive: true });
 addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input')) return;        // typing in the search box
   const k = e.key.toLowerCase();
   st.keys.add(k);
   if (k >= '1' && k <= '4') st.thrustI = +k - 1;
@@ -140,31 +177,85 @@ addEventListener('keydown', e => {
   }
   else if (k === '-') st.mlim = Math.max(2, st.mlim - 0.5);
   else if (k === '=' || k === '+') st.mlim = Math.min(14, st.mlim + 0.5);
-  else if (k === '?' || k === '/') document.getElementById('help').classList.toggle('min');
+  else if (k === '?') document.getElementById('help').classList.toggle('min');
+  else if (k === '/') { e.preventDefault(); qInput.focus(); qInput.select(); }
+  else if (k === 'n') { st.facing = !!st.target; cancelAuto(); }
+  else if (k === 'x') st.throttle = 0;
+  else if (k === 'z') st.throttle = 1;
+  else if (k === 'm') engageAuto(true);
 });
 addEventListener('keyup', e => st.keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => st.keys.clear());
 
 // ---------- simulation step ----------
-function simulate(dtReal) {
+// ---------- inputs: keyboard and gamepad ----------
+const pad = { prev: [] };
+function readInputs() {
   const k = st.keys;
-  // keyboard steering: arrows or A/D, Q/E roll (rad/s of real time)
-  const yawIn = (k.has('arrowleft') || k.has('a') ? 1 : 0) - (k.has('arrowright') || k.has('d') ? 1 : 0);
-  const pitchIn = (k.has('arrowup') ? 1 : 0) - (k.has('arrowdown') ? 1 : 0);
-  const rollIn = (k.has('q') ? 1 : 0) - (k.has('e') ? 1 : 0);
-  if (yawIn || pitchIn || rollIn) { turn(yawIn * 0.9 * dtReal, -pitchIn * 0.9 * dtReal, rollIn * 1.2 * dtReal); cancelAuto(); }
-  if (k.has('w') || k.has('s')) cancelAuto();
-  st.turnIn.yaw += yawIn; st.turnIn.pitch += pitchIn; st.turnIn.roll += rollIn;
-  if (st.ap && !ship.light && !st.paused) { autopilot(dtReal); return; }
+  const inp = {
+    yaw: (k.has('arrowleft') ? 1 : 0) - (k.has('arrowright') ? 1 : 0),
+    pitch: (k.has('arrowup') ? 1 : 0) - (k.has('arrowdown') ? 1 : 0),
+    roll: (k.has('q') ? 1 : 0) - (k.has('e') ? 1 : 0),
+    main: k.has('w') ? 1 : 0, reverse: k.has('s') ? 1 : 0,
+    sx: (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0), sy: (k.has('r') ? 1 : 0) - (k.has('f') ? 1 : 0),
+  };
+  const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(g => g && g.connected) : null;
+  if (gp) {
+    const dz = v => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88), ax = i => dz(gp.axes[i] || 0), bt = i => gp.buttons[i] || { value: 0, pressed: false };
+    inp.yaw += -ax(0); inp.pitch += -ax(1); inp.sx += ax(2); inp.sy += -ax(3);
+    inp.roll += (bt(4).pressed ? 1 : 0) - (bt(5).pressed ? 1 : 0);
+    inp.main = Math.max(inp.main, bt(7).value); inp.reverse = Math.max(inp.reverse, bt(6).value);
+    const edge = i => bt(i).pressed && !pad.prev[i];
+    if (edge(0)) engageAuto();                   // A: autopilot to the target
+    if (edge(1)) { cancelAuto(); st.brake = Math.hypot(...ship.u) > 0; }   // B: brake
+    if (edge(2)) targetNearestCentre();          // X: target what's in the middle
+    if (edge(3)) st.cam = st.cam === 'chase' ? 'cockpit' : 'chase';     // Y: camera
+    if (edge(12)) st.warpI = Math.min(WARP.length - 1, st.warpI + 1);   // d-pad up / down: fast-forward
+    if (edge(13)) st.warpI = Math.max(0, st.warpI - 1);
+    pad.prev = gp.buttons.map(b => b.pressed);
+    st.gamepad = gp.id;
+  } else st.gamepad = null;
+  for (const a of ['yaw', 'pitch', 'roll', 'sx', 'sy']) inp[a] = Math.max(-1, Math.min(1, inp[a]));
+  return inp;
+}
+
+// rotation with inertia: input accelerates the turn, and with no input the RCS damps it out ("flight assist")
+const ROT = { acc: 2.6, max: 1.1, maxRoll: 1.6, damp: 3.2 };
+function rotate(inp, dtReal) {
+  const av = st.av;
+  for (const [a, max] of [['yaw', ROT.max], ['pitch', ROT.max], ['roll', ROT.maxRoll]]) {
+    const want = inp[a] * max;
+    const rate = inp[a] ? ROT.acc : ROT.damp;
+    const dv = want - av[a];
+    av[a] += Math.sign(dv) * Math.min(Math.abs(dv), rate * dtReal);
+  }
+  if (av.yaw || av.pitch || av.roll) turn(av.yaw * dtReal, -av.pitch * dtReal, av.roll * dtReal);
+  st.turnIn.yaw += av.yaw / ROT.max; st.turnIn.pitch += av.pitch / ROT.max; st.turnIn.roll += av.roll / ROT.maxRoll;
+}
+
+function simulate(dtReal) {
+  const k = st.keys, inp = readInputs();
+  // throttle: Shift up, Ctrl down, X cut, Z full; it stays where you leave it
+  if (k.has('shift')) st.throttle = Math.min(1, st.throttle + 0.7 * dtReal);
+  if (k.has('control')) st.throttle = Math.max(0, st.throttle - 0.7 * dtReal);
+  const manual = inp.yaw || inp.pitch || inp.roll || inp.main || inp.reverse || inp.sx || inp.sy;
+  if (manual) { cancelAuto(); st.facing = false; }
+  rotate(inp, dtReal);
+  if (st.ap && !ship.light && !st.paused) { st.throttle = 0; autopilot(dtReal); return; }
+  if (st.facing) {
+    const T = targetInfo(st.target);
+    if (!T) st.facing = false;
+    else { const r = T.pos.map((v, i) => v - ship.x[i]), d = Math.hypot(...r); if (slewToward(r.map(v => v / d), dtReal, 1.6) < 1e-4) st.facing = false; }
+  }
   // braking turns the ship tail-first, then fires the main engine
   if (st.brake && !ship.light) {
     const ul = Math.hypot(...ship.u);
     if (ul === 0) st.brake = false;
-    else {
-      st.brakeAligned = slewToward(ship.u.map(v => -v / ul), dtReal) <= 0.035;
-    }
+    else st.brakeAligned = slewToward(ship.u.map(v => -v / ul), dtReal) <= 0.035;
   }
-  st.firing = ship.light || st.paused ? 0 : st.brake ? (st.brakeAligned ? 1 : 0) : k.has('w') ? 1 : k.has('s') ? -1 : 0;
+  const mainFrac = Math.max(inp.main, st.throttle);
+  st.firing = ship.light || st.paused ? 0 : st.brake ? (st.brakeAligned ? 1 : 0) : mainFrac > 0 ? mainFrac : inp.reverse > 0 ? -inp.reverse : 0;
+  st.strafe = { x: inp.sx, y: inp.sy };
   if (st.paused) return;
   // Earth years per ship year is γ (∞ in light-speed mode, where the fast-forward runs on Earth time instead)
   const ratio = ship.light ? 1 : P.gammaOf(ship.u);
@@ -172,23 +263,25 @@ function simulate(dtReal) {
   st.warpEff = warp;
   const dt = dtReal * warp / P.YEAR_S;
   if (ship.light) { ship.ldir = forward(); P.stepLight(ship, ship.ldir, Math.min(dt, MAX_LY_PER_S * dtReal)); return; }
-  const a = THRUST[st.thrustI] * P.G, f = forward();
+  const aLevel = THRUST[st.thrustI] * P.G, f = forward();
+  // the engines' combined push: main engine (or nose thrusters) along the axis, RCS sideways at 0.2 g
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(shipQ), up = new THREE.Vector3(0, 1, 0).applyQuaternion(shipQ);
+  const along = (mainFrac - inp.reverse) * aLevel, rcs = 0.2 * P.G;
+  const A = [0, 1, 2].map(i => f[i] * along + (right.getComponent(i) * inp.sx + up.getComponent(i) * inp.sy) * rcs);
+  const aMag = Math.hypot(...A), n = aMag > 0 ? A.map(v => v / aMag) : f;
   // advance in chunks, so speed gained during this frame also counts against the Earth-time limit
   const tEnd = ship.t + MAX_LY_PER_S * dtReal;
   let rem = dt;
   for (let i = 0; i < 64 && rem > 0 && ship.t < tEnd; i++) {
     const g = P.gammaOf(ship.u);
-    const h = Math.min(rem, (tEnd - ship.t) / g, 1 / a);       // rapidity changes by at most 1 per chunk
+    const h = Math.min(rem, (tEnd - ship.t) / g, 1 / Math.max(aLevel, aMag));     // rapidity changes by at most 1 per chunk
     rem -= h;
     if (st.brake) {
       const ul = Math.hypot(...ship.u);
       if (ul === 0) { st.brake = false; P.step(ship, 0, f, h); continue; }
       if (!st.brakeAligned) { P.step(ship, 0, f, h); continue; }     // still turning around
-      st.firing = 1;
-      if (P.step(ship, a, ship.u.map(v => -v / ul), h, true)) st.brake = false;
-    } else if (k.has('w')) P.step(ship, a, f, h);
-    else if (k.has('s')) P.step(ship, a, f.map(v => -v), h);
-    else P.step(ship, 0, f, h);
+      if (P.step(ship, aLevel, ship.u.map(v => -v / ul), h, true)) st.brake = false;
+    } else P.step(ship, aMag, n, h);
   }
 }
 
@@ -223,19 +316,20 @@ function targetInfo(t) {
 }
 function setTarget(t) { st.target = t; cancelAuto(); }
 function cancelAuto() { if (st.ap) { st.ap = null; st.msg = { text: 'Autopilot off', until: performance.now() + 1500 }; } }
-function engageAuto() {
+function engageAuto(matchOnly = false) {
   const T = targetInfo(st.target);
   if (!T) { st.msg = { text: 'No target: click a name, or press T to pick what is in the middle of the screen', until: performance.now() + 3500 }; return; }
   if (ship.light) { ship.light = false; ship.u = [0, 0, 0]; }
   st.brake = false;
   const d = Math.hypot(...T.pos.map((v, i) => v - ship.x[i])) - T.stop;
-  if (d < T.stop * 0.2) { st.msg = { text: `Already at ${T.name}`, until: performance.now() + 2000 }; return; }
+  if (d < T.stop * 0.2 && !matchOnly) { st.msg = { text: `Already at ${T.name}`, until: performance.now() + 2000 }; return; }
   const a = THRUST[st.thrustI] * P.G, trip = P.flipTrip(d, a);
   // pick a fast-forward so the trip takes about 12 seconds of real time
   // moving relative to the target (for a planet or moon, its own orbital velocity counts)? then first stop relative to it
   const tv = st.target.kind === 'body' && st.target.name !== 'Sun' ? solar.velAt(st.target.name, utNow(ship)) : [0, 0, 0];
   const relMoving = Math.hypot(...ship.u.map((v, i) => v - tv[i])) > 1e-9;
-  st.ap = { t: st.target, phase: relMoving ? 'flip' : 'turn', stopFirst: relMoving,
+  if (matchOnly && !relMoving) { st.msg = { text: `Already moving with ${T.name}`, until: performance.now() + 2000 }; return; }
+  st.ap = { t: st.target, phase: relMoving ? 'flip' : 'turn', stopFirst: relMoving, matchOnly,
             warp: Math.min(1e10, Math.max(1, trip.tau * P.YEAR_S / 12)), tries: 0, trip };
 }
 function autopilot(dtReal) {
@@ -308,6 +402,7 @@ function autopilotIn(ship, T, dtReal) {
   }
   if (Math.hypot(...ship.u) === 0) {
     const d = Math.hypot(...relOf()), err = Math.abs(d - T.stop);
+    if (ap.stopFirst && ap.matchOnly) { st.ap = null; st.msg = { text: `Matched speed with ${T.name}`, until: performance.now() + 2500 }; return; }
     if (ap.stopFirst) { ap.stopFirst = false; ap.phase = 'turn'; return; }
     if (err < 0.25 * T.stop || ++ap.tries > 4) {
       st.ap = null; st.warpI = 0;
@@ -349,6 +444,14 @@ function targetNearestCentre() {
   for (const i of labelled.concat(discList)) consider({ kind: 'star', i }, [S.hi[i * 3] + S.lo[i * 3] - ship.x[0], S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - ship.x[1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - ship.x[2]]);
   if (best) setTarget(best); else st.msg = { text: 'Nothing near the middle of the screen to target', until: performance.now() + 2000 };
 }
+// how long the autopilot would take at the current thrust (accelerate, flip, brake), on both clocks
+function eta(T) {
+  const d = Math.hypot(...T.pos.map((v, i) => v - ship.x[i])) - T.stop;
+  if (d <= 0) return 'here';
+  const trip = P.flipTrip(d, THRUST[st.thrustI] * P.G);
+  return Math.abs(trip.t - trip.tau) / trip.tau < 0.01 ? `${fmtDur(trip.tau)} at ${THRUST[st.thrustI]} g`
+    : `${fmtDur(trip.tau)} on board, ${fmtDur(trip.t)} on Earth at ${THRUST[st.thrustI]} g`;
+}
 const tmark = document.getElementById('tmark');
 function drawTarget(view) {
   const T = targetInfo(st.target);
@@ -357,10 +460,10 @@ function drawTarget(view) {
   const r = screenRaw(rel, view);
   const p = new THREE.Vector3(r.x, r.y, r.z).applyMatrix4(camera.projectionMatrix);
   let x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight, edge = false;
-  if (r.z > 0 || x < 30 || x > innerWidth - 30 || y < 30 || y > innerHeight - 30) {
+  if (r.z > 0 || x < 30 || x > innerWidth - 30 || y < 70 || y > innerHeight - 30) {
     // off screen: pin to the edge in its direction
     let dx = r.x, dy = -r.y; if (r.z > 0 && Math.hypot(dx, dy) < 1e-9) dy = 1;
-    const k = Math.min((innerWidth / 2 - 40) / Math.max(Math.abs(dx), 1e-9), (innerHeight / 2 - 40) / Math.max(Math.abs(dy), 1e-9));
+    const k = Math.min((innerWidth / 2 - 40) / Math.max(Math.abs(dx), 1e-9), (innerHeight / 2 - (dy < 0 ? 80 : 40)) / Math.max(Math.abs(dy), 1e-9));
     x = innerWidth / 2 + dx * k; y = innerHeight / 2 + dy * k; edge = Math.atan2(dy, dx);
   }
   let lit = '';
@@ -374,7 +477,7 @@ function drawTarget(view) {
   tmark.className = edge === false ? '' : 'edge';
   tmark.querySelector('.arrow').style.transform = edge === false ? '' : `rotate(${edge}rad)`;
   tmark.querySelector('.tx').innerHTML = `<b>${T.name}</b> · ${fmtDist(Math.max(0, d - T.r))}${lit}<br>` +
-    (ap ? `<span class="ap">Autopilot: ${ap}</span>` : '<span class="k">G: autopilot there · Esc: clear</span>');
+    (ap ? `<span class="ap">Autopilot: ${ap}</span>` : `<span class="k">${eta(T)} · G: go · N: face it · Esc: clear</span>`);
 }
 
 // ---------- view: what the ship sees ----------
@@ -508,27 +611,36 @@ function relSpeedRow() {
   const tv = solar.velAt(t.name, utNow(ship)), du = ship.u.map((v, i) => v - tv[i]), b = Math.hypot(...du);
   return `<div class="row"><span class="k">Relative to ${t.name}</span><span>${b < 1e-3 ? fmtN(b * 299792.458, 2) + ' km/s' : fmtN(b * 100, 2) + '% of light speed'}</span></div>`;
 }
-const hud = document.getElementById('hud'), modeEl = document.getElementById('mode');
+const hud2 = document.getElementById('hud2'), hud = document.getElementById('hud'), modeEl = document.getElementById('mode');
 function drawHud(now, frozen) {
   if (now - nearest.t > 500) nearest = { t: now, text: nearestStar() };
   const g = ship.light ? Infinity : P.gammaOf(ship.u);
-  const thrusting = !ship.light && (st.brake || st.keys.has('w') || st.keys.has('s'));
+  const thrusting = !ship.light && st.firing !== 0;
   const w = st.warpEff ?? WARP[st.warpI], limited = w < WARP[st.warpI] * 0.999;
+  const row = (k, v) => `<div class="row"><span class="k">${k}</span><span>${v}</span></div>`;
+  // flight: how fast, how hard the engine pushes, how fast time runs
   hud.innerHTML = `
     <div class="big">${fmtSpeed()}</div>
     ${relSpeedRow()}
-    <div class="row"><span class="k">Time on board runs</span><span>${ship.light ? '<span class="imp">stopped</span>' : g < 1.0000001 ? 'normally' : fmtFactor(g) + '× slower'}</span></div>
-    <div class="row"><span class="k">Ship clock</span><span>${fmtDur(ship.tau)}</span></div>
-    <div class="row"><span class="k">Earth clock</span><span>${fmtDur(ship.t)} · ${fmtDate(utNow(ship))}</span></div>
-    <div class="row"><span class="k">From the Sun</span><span>${fmtDist(Math.hypot(...ship.x))}</span></div>
-    <div class="row"><span class="k">Nearest star</span><span>${nearest.text}</span></div>
-    <div class="row"><span class="k">Engine</span><span>${ship.light ? '—' : `${THRUST[st.thrustI]} g${thrusting ? (st.brake ? ' · braking' : ' · firing') : ''}`}</span></div>
-    <div class="row"><span class="k">Fast-forward</span><span>${st.ap ? (w === 0 ? 'time held while the ship turns' : `×${fmtFactor(w)}, set by the autopilot`) : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` (1 s = ${fmtDur(w / P.YEAR_S)} ${ship.light ? 'Earth' : 'ship'} time)`}${limited ? ' <span class="k">· eased off</span>' : ''}</span></div>
-    ${sunInfo && radius[SUN_I] / Math.hypot(...ship.x) > 4 * camera.fov * Math.PI / 180 / innerHeight && screenOf(ship.x.map(v => -v), viewState()) ? `<div class="row"><span class="k">Sun's surface</span><span>NASA SDO image, ${new Date(sunInfo.image_time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span></div>` : ''}
-    ${st.tPeak > 700 ? `<div class="row"><span class="k">Sky ahead</span><span>Big Bang afterglow shifted to ${fmtN(Math.round(st.tPeak / 10) * 10)} K</span></div>` : ''}
-    ${st.adapted ? `<div class="k">${st.dazzle ? `Dazzled by ${st.dazzle}: faint things can't be seen` : 'Eyes adapted to the glow: faint stars are washed out'}</div>` : ''}
-    ${Math.hypot(...ship.x) > 150000 ? '<div class="warn">Outside the Milky Way: nothing out here is in the data yet. H to go home.</div>' : ''}
-    ${frozen ? '<div class="warn">Planet positions are only computed within 4,000 years of 2000.</div>' : ''}`;
+    ${row('Time on board', ship.light ? '<span class="imp">stopped</span>' : g < 1.0000001 ? 'runs normally' : fmtFactor(g) + '× slower than Earth')}
+    ${ship.light ? '' : `<div class="row"><span class="k">Engine ${THRUST[st.thrustI]} g</span><span class="thr"><i style="width:${Math.round(Math.max(st.throttle, st.firing > 0 ? st.firing : 0) * 100)}%"></i></span><span>${st.brake ? 'braking' : thrusting ? (st.firing < 0 ? 'nose jets' : Math.round(Math.max(st.throttle, st.firing) * 100) + '%') : st.throttle ? Math.round(st.throttle * 100) + '%' : 'off'}</span></div>`}
+    ${row('Fast-forward', st.ap ? (w === 0 ? 'held while turning' : `×${fmtFactor(w)} (autopilot)`) : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` · 1 s = ${fmtDur(w / P.YEAR_S)}${limited ? ' <span class="k">(eased)</span>' : ''}`)}
+    ${st.gamepad ? `<div class="k small">Gamepad: ${st.gamepad.replace(/\(.*\)/, '').slice(0, 40)}</div>` : ''}`;
+  // where and when, plus anything worth knowing right now
+  const notes = [
+    sunInfo && radius[SUN_I] / Math.hypot(...ship.x) > 4 * camera.fov * Math.PI / 180 / innerHeight && screenOf(ship.x.map(v => -v), viewState())
+      ? `<div class="k">The Sun's surface: NASA SDO image of ${new Date(sunInfo.image_time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</div>` : '',
+    st.tPeak > 700 ? `<div class="k">Sky ahead: the Big Bang afterglow, shifted to ${fmtN(Math.round(st.tPeak / 10) * 10)} K</div>` : '',
+    st.adapted ? `<div class="k">${st.dazzle ? `Dazzled by ${st.dazzle}: faint things can't be seen` : 'Eyes adapted to the glow: faint stars are washed out'}</div>` : '',
+    Math.hypot(...ship.x) > 150000 ? '<div class="warn">Outside the Milky Way: nothing out here is in the data yet. H to go home.</div>' : '',
+    frozen ? '<div class="warn">Planet positions are only computed within 4,000 years of 2000.</div>' : '',
+  ].join('');
+  hud2.innerHTML = `
+    ${row('Ship clock', fmtDur(ship.tau))}
+    ${row('Earth clock', `${fmtDur(ship.t)} · ${fmtDate(utNow(ship))}`)}
+    ${row('From the Sun', fmtDist(Math.hypot(...ship.x)))}
+    ${row('Nearest star', nearest.text)}
+    ${notes}`;
   modeEl.innerHTML = (ship.light ? '<div class="imp">LIGHT-SPEED MODE · physically impossible</div>' : '<div>Realistic physics</div>')
     + `<div class="k">View effects ${st.fx ? 'on' : 'off'}${ship.light && st.fx ? ' (as at 99.999% c)' : ''}</div>`
     + (st.paused ? '<div class="warn">Paused</div>' : '')
@@ -622,7 +734,7 @@ function frame(now) {
   renderer.clear();
   renderer.render(scene, camera);
   if (st.cam === 'chase') {
-    craft.update(dtReal, { power: st.firing > 0 ? 0.35 + 0.65 * st.thrustI / 3 : 0, reverse: st.firing < 0,
+    craft.update(dtReal, { power: st.firing > 0 ? (0.35 + 0.65 * st.thrustI / 3) * (0.4 + 0.6 * st.firing) : 0, reverse: st.firing < 0, strafe: st.strafe,
       turn: { yaw: clamp1(st.turnIn.yaw), pitch: clamp1(st.turnIn.pitch), roll: clamp1(st.turnIn.roll) } });
     lightShip();
     renderer.clearDepth();
@@ -637,5 +749,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');

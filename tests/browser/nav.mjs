@@ -12,7 +12,7 @@ try {
   const status = () => page.evaluate(() => {
     const T = ls.targetInfo(ls.st.target), d = T ? Math.hypot(...T.pos.map((v, i) => v - ls.ship.x[i])) : 0;
     return { phase: ls.st.ap?.phase || 'off', distKm: Math.round(d * 9.4607e12), stopKm: T ? Math.round(T.stop * 9.4607e12) : 0,
-      speed: document.getElementById('hud').innerText.split('\n')[0], msg: ls.st.msg?.text, ship: ls.ship.tau.toFixed(5) + ' yr' };
+      speed: (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n')[0], msg: ls.st.msg?.text, ship: ls.ship.tau.toFixed(5) + ' yr' };
   });
   for (const [name, thrust] of [['Moon', '1'], ['Sun', '3']]) {
     await page.keyboard.press(thrust);

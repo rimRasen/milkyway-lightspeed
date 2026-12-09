@@ -11,6 +11,6 @@ try {
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   await wait(+(ms || 3000));
   await page.screenshot({ path: out });
-  console.log(await page.evaluate(() => document.getElementById('hud').innerText.replace(/\n+/g, ' | ')));
+  console.log(await page.evaluate(() => (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).replace(/\n+/g, ' | ')));
   console.log(logs.join('\n') || 'no errors');
 } finally { await browser.close(); srv.close(); }

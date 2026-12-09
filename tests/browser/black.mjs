@@ -18,7 +18,7 @@ try {
         const x = g.getContext('2d'); x.drawImage(c, 0, 0, 64, 36); const px = x.getImageData(0, 0, 64, 36).data;
         let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
         return { distKm: Math.round((d - b.r) * 9.4607e12), mlimEff: ls.st.mlimEff?.toFixed(1), q: ls.shipQ.toArray().map(v => v.toFixed(3)).join(','),
-                 x: ls.ship.x.some(Number.isNaN) ? 'NaN!' : 'ok', bright: (sum / (64 * 36 * 3)).toFixed(1), speed: document.getElementById('hud').innerText.split('\n')[0] };
+                 x: ls.ship.x.some(Number.isNaN) ? 'NaN!' : 'ok', bright: (sum / (64 * 36 * 3)).toFixed(1), speed: (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n')[0] };
       }, target);
       console.log(target, label.padEnd(14), JSON.stringify(r));
     };

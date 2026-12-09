@@ -133,7 +133,7 @@ export function buildShip() {
 
   let t = 0;
   /** power: 0..1 main engine; turn: {yaw, pitch, roll} in −1..1 for the RCS puffs; reverse: firing the nose thrusters */
-  function update(dt, { power = 0, turn = { yaw: 0, pitch: 0, roll: 0 }, reverse = false }) {
+  function update(dt, { power = 0, turn = { yaw: 0, pitch: 0, roll: 0 }, reverse = false, strafe = { x: 0, y: 0 } }) {
     t += dt;
     plumeU.uPower.value += (power - plumeU.uPower.value) * Math.min(1, dt * 8);
     plumeU.uTime.value = t;
@@ -153,6 +153,8 @@ export function buildShip() {
       fire += Math.max(0, -nose * turn.pitch * r.dir.y);
       if (Math.abs(turn.roll) > 0.1 && Math.abs(r.dir.x) > 0.5) fire += 0.6;
       if (reverse && r.z < 0) fire += 0.4;
+      // sideways thrust: both blocks on the far side fire to push the ship across
+      fire += Math.max(0, -strafe.x * r.dir.x) + Math.max(0, -strafe.y * r.dir.y);
       r.puff.material.opacity += (Math.min(1, fire) * (0.7 + 0.3 * Math.random()) - r.puff.material.opacity) * Math.min(1, dt * 20);
     }
   }

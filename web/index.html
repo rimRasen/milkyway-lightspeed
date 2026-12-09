@@ -9,11 +9,15 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 13px/1.45 "Segoe UI", system-ui, sans-serif; color: #dfe6f5; }
   canvas { display: block; }
   #hud { position: fixed; left: 10px; top: 10px; pointer-events: none; text-shadow: 0 0 4px #000; min-width: 300px; background: rgba(4, 7, 16, .55); border-radius: 8px; padding: 6px 10px; }
-  #hud .big { font-size: 20px; font-weight: 300; color: #fff; }
-  #hud .row { display: flex; justify-content: space-between; gap: 18px; }
-  #hud .k { color: #8d9bb8; }
-  #hud .warn { color: #ffb36b; }
-  #hud .imp { color: #ff7ad9; }
+  #hud2 { position: fixed; left: 10px; bottom: 10px; pointer-events: none; text-shadow: 0 0 4px #000; min-width: 300px; max-width: 46vw;
+    background: rgba(4, 7, 16, .55); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+  #hud .big { font-size: 22px; font-weight: 300; color: #fff; }
+  #hud .row, #hud2 .row { display: flex; justify-content: space-between; gap: 18px; }
+  #hud .k, #hud2 .k, #hud .small { color: #8d9bb8; } #hud .small { font-size: 11px; }
+  #hud .warn, #hud2 .warn { color: #ffb36b; }
+  #hud .imp, #hud2 .imp { color: #ff7ad9; }
+  #hud .thr { flex: 1; height: 6px; margin: 7px 8px 0; background: #1d2740; border-radius: 3px; overflow: hidden; }
+  #hud .thr i { display: block; height: 100%; background: linear-gradient(90deg, #4a7bd0, #9ec2ff); }
   #mode { position: fixed; right: 10px; top: 10px; text-align: right; text-shadow: 0 0 4px #000; pointer-events: none; background: rgba(4, 7, 16, .55); border-radius: 8px; padding: 6px 10px; }
   #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
   .lb { position: absolute; transform: translate(8px, -50%); white-space: nowrap; font-size: 12px; color: #b9c6e4; text-shadow: 0 0 3px #000, 0 0 3px #000; }
@@ -29,8 +33,20 @@
   #tmark.edge .tx { left: -60px; top: 14px; }
   #tmark .ap { color: #8dffb0; }
   #mode .msg { color: #8dffb0; margin-top: 2px; }
+  #search { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); width: min(460px, 70vw); z-index: 5; }
+  #search input { width: 100%; box-sizing: border-box; padding: 8px 12px 8px 34px; border-radius: 8px; border: 1px solid #2a3552;
+    background: rgba(8, 12, 24, .88) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238d9bb8' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l4 4'/%3E%3C/svg%3E") 10px 50% no-repeat;
+    color: #fff; font: inherit; outline: none; }
+  #search input:focus { border-color: #4a7bd0; }
+  #search ul { list-style: none; margin: 4px 0 0; padding: 4px; background: rgba(8, 12, 24, .94); border: 1px solid #2a3552; border-radius: 8px; }
+  #search ul:empty { display: none; }
+  #search li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  #search li.sel, #search li:hover { background: #1b2a4a; }
+  #search li .nm { color: #fff; } #search li .sb { color: #8d9bb8; font-size: 12px; } #search li .rt { text-align: right; color: #b9c6e4; font-size: 12px; white-space: nowrap; }
+  #search li .go { margin-left: 8px; padding: 1px 8px; border-radius: 5px; border: 1px solid #3c6; color: #8dffb0; background: none; cursor: pointer; font: inherit; font-size: 12px; }
+  #search .hint { color: #7f8aa6; font-size: 11px; padding: 2px 8px 0; }
   .lb.pl::before { content: ''; position: absolute; left: -11px; top: 50%; width: 5px; height: 5px; margin-top: -3px; border: 1px solid #ffe3a8; border-radius: 50%; }
-  #help { position: fixed; right: 14px; bottom: 12px; background: rgba(8, 12, 24, .82); border: 1px solid #2a3552; border-radius: 8px; padding: 10px 14px; max-width: 330px; }
+  #help { position: fixed; right: 10px; bottom: 10px; background: rgba(8, 12, 24, .82); border: 1px solid #2a3552; border-radius: 8px; padding: 10px 14px; max-width: 330px; }
   #help h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #fff; }
   #help table { border-collapse: collapse; } #help td { padding: 1px 8px 1px 0; vertical-align: top; } #help td:first-child { color: #9fb2dc; white-space: nowrap; }
   #help .src { margin-top: 8px; color: #7f8aa6; font-size: 11px; }
@@ -47,18 +63,25 @@
 <body>
 <div id="loading">Loading 108,404 real stars…</div>
 <div id="labels"></div>
+<div id="search"><input id="q" placeholder="Search stars, planets, HIP or HD numbers…  ( / )" autocomplete="off" spellcheck="false"><ul id="qr"></ul></div>
 <div id="tmark" style="display:none"><div class="box"></div><div class="arrow"></div><div class="tx"></div></div>
 <div id="hud"></div>
+<div id="hud2"></div>
 <div id="mode"></div>
 <div id="help">
   <h3>Controls <span style="font-weight:400;color:#7f8aa6">(? to hide)</span></h3>
   <table>
-    <tr><td>Drag</td><td>steer · arrows or A / D also steer · Q / E roll</td></tr>
+    <tr><td>Drag</td><td>steer · arrows also steer · Q / E roll</td></tr>
     <tr><td>Right-drag</td><td>look around the ship · wheel: camera distance · O: reset</td></tr>
     <tr><td>C</td><td>chase camera / cockpit</td></tr>
-    <tr><td>W / S</td><td>main engine / nose thrusters</td></tr>
+    <tr><td>W / S</td><td>main engine / nose thrusters (while held)</td></tr>
+    <tr><td>Shift / Ctrl</td><td>throttle up / down · Z full · X cut</td></tr>
+    <tr><td>A / D · R / F</td><td>slide left / right · up / down (0.2 g)</td></tr>
+    <tr><td>M</td><td>match speed with the target</td></tr>
+    <tr><td>Gamepad</td><td>sticks steer and slide · triggers thrust · bumpers roll · A go · B brake · X target · Y camera</td></tr>
     <tr><td>B</td><td>brake: turn tail-first and fire to a stop</td></tr>
-    <tr><td>Click a name · T</td><td>target it · T picks what's mid-screen</td></tr>
+    <tr><td>/</td><td>search: Enter targets, Shift+Enter flies there</td></tr>
+    <tr><td>Click a name · T</td><td>target it · T picks what's mid-screen · N faces it</td></tr>
     <tr><td>G</td><td>autopilot to the target · Esc clears</td></tr>
     <tr><td>1 – 4</td><td>thrust 1 g, 10 g, 100 g, 1000 g</td></tr>
     <tr><td>, / .</td><td>fast-forward slower / faster</td></tr>
