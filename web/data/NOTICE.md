@@ -7,6 +7,7 @@ Everything shown is real, measured data. Each source keeps its own licence.
 | `hyg.bin`, `hyg.json`, `hyg-ids.bin` | 108,404 stars with measured distances: position, absolute magnitude, temperature, names, Hipparcos and HD numbers | [HYG database v4.1](https://github.com/astronexus/HYG-Database) (David Nash), compiled from the Hipparcos, Yale Bright Star and Gliese catalogues | CC BY-SA 4.0 — these files are shared under the same licence |
 | `hyg-radius.bin`, `radii.json` | Star radii: 768 from measured angular diameters, the rest from luminosity and temperature | [JMMC Measured stellar Diameters Catalogue](https://jmdc.jmmc.fr) (JMDC; Duvert 2016); bolometric corrections from Flower (1996) as corrected by Torres (2010) | JMDC: free to use, please acknowledge JMMC |
 | `../tex/sun.png`, `sun.json` | The Sun's surface (sunspots, faculae) as seen that day | NASA SDO / HMI quick-look white-light image; the Earth-view limb darkening is divided out | NASA imagery, courtesy of NASA/SDO and the HMI science team |
+| `gaia/` | About 3 million Gaia DR3 stars brighter than G = 12 (not already in HYG), in an octree streamed by region | Gaia DR3 (ESA/Gaia/DPAC) via the [GAVO Data Center](https://dc.g-vo.org) TAP service; distances from Bailer-Jones et al. 2021 (AJ 161, 147), photogeometric where available | CC BY-SA 3.0 IGO (Gaia) — these files are shared under the same licence |
 | `../tex/earth.jpg` | Earth, December | NASA Earth Observatory, Blue Marble Next Generation (Reto Stöckli) | NASA imagery, free to use with credit |
 | `../tex/moon.jpg` | Moon | NASA LRO LROC WAC global mosaic, via USGS Astrogeology | Public domain |
 
@@ -16,6 +17,10 @@ Everything shown is real, measured data. Each source keeps its own licence.
 | `../tex/mars.jpg`, `pluto.jpg`, and the moons' maps | Mars, Pluto, Charon, Jupiter's four large moons, Phobos, Deimos, Saturn's and Uranus's major moons, Triton | [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) texture maps from Viking, Voyager, Galileo, Cassini and New Horizons imagery; areas never imaged are left black or flat | Public domain |
 | `../tex/earth_night.jpg`, `earth_clouds.jpg` | Earth's city lights and one day's clouds | NASA Black Marble 2016; NASA GIBS satellite clouds (VIIRS, MODIS), via the Earth project | NASA imagery |
 | `worlds.json` | Moon orbits | [NASA JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) state vectors for the build date, propagated as two-body Kepler orbits (accurate for weeks to months; long-term perturbations are not modelled). Jupiter's four large moons come from astronomy-engine's theory instead | Free to use |
+
+**Gaia acknowledgement.** This work has made use of data from the European Space Agency (ESA) mission Gaia (https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis Consortium (DPAC, https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC has been provided by national institutions, in particular the institutions participating in the Gaia Multilateral Agreement.
+
+How the Gaia stars are prepared (`tools/build_gaia.py`): a star is kept only if its distance is known to about ±25% (Bailer-Jones photogeometric or geometric distance), or failing that its parallax is at least five times its error with RUWE < 1.4. Stars already in HYG are matched by position (HYG moved to Gaia's epoch with its proper motions) and left out so none appears twice. V magnitude and B−V colour are converted from G and BP−RP with polynomials fitted to those ~94,000 matched stars (scatter 0.02 and 0.04 mag). Brightness and colour are not yet corrected for interstellar dust, so distant stars behind dust look fainter and redder than they are.
 
 Built-in values, not files:
 

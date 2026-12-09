@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as A from 'astronomy-engine';
 import * as P from './physics.js';
 import { loadStars, makeTableTexture } from './stars.js';
+import { makeGaia } from './gaia.js';
 import { makeSolar, SHARED, VALID_YEARS } from './solar.js';
 import { table, makeLogY } from './light.js';
 import { makeCMB, peakT, SUN_T, SUN_MAG, SUN_SR } from './cmb.js';
@@ -48,6 +49,8 @@ const [S, meta, ids, sunInfo, radii] = await Promise.all([
 const measuredDiam = new Map(radii.measured.map(([i, d, e, n]) => [i, { d, e, n }]));
 const rotators = new Map((radii.rotators || []).map(r => [r.i, r]));
 scene.add(S.points);
+// Gaia DR3: streamed by region (null if the data hasn't been built)
+const gaia = await makeGaia(scene, S.uniforms);
 const cmb = makeCMB(tableTex, logY(SUN_T));
 scene.add(cmb.mesh);
 const loader = new THREE.TextureLoader();
@@ -409,6 +412,11 @@ function targetInfo(t) {
     const r = t.name === 'Sun' ? radius[SUN_I] : b.r;
     return { name: t.name, pos: b.pos, r, stop: Math.max(r * (t.name === 'Sun' ? 6 : 4), 2000 * KM), body: t.name !== 'Sun' };
   }
+  if (t.kind === 'gaia') {
+    const s = gaia && gaia.star(t.key);
+    if (!s) return null;
+    return { name: gaia.name(t.key), pos: s.pos, r: s.r, stop: s.r > 0 ? s.r * 6 : 50 * P.AU_LY, gaia: true };
+  }
   const i = t.i, nm = names.get(i), r = radius[i];
   const pos = [S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]];
   const name = nm ? (nm.name || nm.des) : ids[i * 2] ? `HIP ${ids[i * 2]}` : `HD ${ids[i * 2 + 1]}`;
@@ -537,7 +545,7 @@ function collide(prev) {
     return true;
   };
   for (const b of solar.bodies) if (hit(b.pos, b.name === 'Sun' ? radius[SUN_I] : b.r, b.name, b.name === 'Sun' ? [0, 0, 0] : solar.velAt(b.name, utNow(ship)))) return;
-  for (const i of discList) if (i !== SUN_I && hit([S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]], radius[i], targetInfo({ kind: 'star', i }).name)) return;
+  for (const i of discList) { if (i === SUN_I) continue; const s = starOf(i); if (s && hit(s.pos, s.r, targetInfo(starTarget(i)).name)) return; }
 }
 // screen position even when off-screen or behind (for the edge arrow)
 function screenRaw(rel, view) {
@@ -556,7 +564,7 @@ function targetNearestCentre() {
   let best = null, bd = Math.min(innerWidth, innerHeight) * 0.35;
   const consider = (t, rel) => { const s = screenOf(rel, view); if (!s) return; const d = Math.hypot(s[0] - cx, s[1] - cy); if (d < bd) { bd = d; best = t; } };
   if (Math.hypot(...ship.x) < 0.05) for (const b of solar.bodies) consider({ kind: 'body', name: b.name }, b.pos.map((v, i) => v - ship.x[i]));
-  for (const i of labelled.concat(discList)) consider({ kind: 'star', i }, [S.hi[i * 3] + S.lo[i * 3] - ship.x[0], S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - ship.x[1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - ship.x[2]]);
+  for (const i of labelled.concat(discList)) { const s = starOf(i); if (s) consider(starTarget(i), s.pos.map((v, j) => v - ship.x[j])); }
   if (best) setTarget(best); else st.msg = { text: 'Nothing near the middle of the screen to target', until: performance.now() + 2000 };
 }
 // how long the autopilot would take at the current thrust (accelerate, flip, brake), on both clocks
@@ -614,6 +622,17 @@ function pickAt(x, y) {
     const rPx = radius[i] / a.d / (camera.fov * Math.PI / 180 / innerHeight);
     near({ kind: 'star', i }, a.p, Math.max(0, rPx) + Math.max(0, (lim - a.m) * 0.8));   // brighter stars are easier to hit
   }
+  if (gaia) for (const l of gaia.loaded.values()) {
+    if (!l.points.visible) continue;
+    const c = l.n.c, o = l.off;
+    for (let k = 0; k < l.n.n; k++) {
+      const p = [c[0] + o[k * 3] - ship.x[0], c[1] + o[k * 3 + 1] - ship.x[1], c[2] + o[k * 3 + 2] - ship.x[2]], dd = Math.hypot(...p);
+      let m = l.absmag[k] + 5 * Math.log10(Math.max(dd / P.PC_LY, 1e-12)) - 5;
+      if (view.phi > 0) { const D = P.aberrate((p[0] * view.dir[0] + p[1] * view.dir[1] + p[2] * view.dir[2]) / dd, view.phi).D; m += -2.5 * (logY(l.teff[k] * D) - logY(l.teff[k]) - 2 * Math.log10(D)); }
+      if (m > lim) continue;
+      near({ kind: 'gaia', key: `g:${l.n.id}:${k}` }, p, Math.max(0, l.radius[k] / dd / (camera.fov * Math.PI / 180 / innerHeight)) + Math.max(0, (lim - m) * 0.8));
+    }
+  }
   if (best) openPick(best, x, y);
 }
 function openPick(t, x, y) {
@@ -625,6 +644,9 @@ function openPick(t, x, y) {
     const ro = rotators.get(t.i);
     about = ro ? `spins so fast it bulges: ${ro.req}× the Sun's radius at the equator, ${ro.rpole}× at the poles · ${fmtN(ro.tpole)} K at the poles, ${fmtN(ro.teq)} K at the equator (${ro.source})`
       : rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (${md ? 'measured' : 'from brightness and temperature'}) · ${fmtN(Math.round(S.teff[t.i] / 10) * 10)} K` : 'size not reliably known';
+  } else if (t.kind === 'gaia') {
+    const s = gaia.star(t.key), rs = s.r / 7.3535e-8;
+    about = `${rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (from brightness and temperature)` : 'size not reliably known'} · ${fmtN(Math.round(s.teff / 10) * 10)} K · ${fmtDist(Math.hypot(...s.pos))} from the Sun (Gaia DR3; colour not yet corrected for dust)`;
   } else if (T.body) {
     const toSun = T.pos.map(v => -v), toShip = rel.map(v => -v);
     const c = (toSun[0] * toShip[0] + toSun[1] * toShip[1] + toSun[2] * toShip[2]) / (Math.hypot(...toSun) * Math.hypot(...toShip));
@@ -775,6 +797,15 @@ function nearestStar() {
     const d = dx * dx + dy * dy + dz * dz;
     if (d < best) { best = d; bi = i; }
   }
+  let gkey = null;
+  if (gaia) gaia.forEachNear(x, Math.sqrt(best), (key, sx, sy, sz) => {
+    const d = (sx - x[0]) ** 2 + (sy - x[1]) ** 2 + (sz - x[2]) ** 2;
+    if (d < best) { best = d; gkey = key; }
+  });
+  if (gkey) {
+    const s = gaia.star(gkey), rs = s.r / 7.3535e-8;
+    return `${gaia.name(gkey)}, ${fmtDist(Math.sqrt(best))}${rs > 0 ? ` · ${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (from brightness and temperature)` : ''}`;
+  }
   const nm = names.get(bi), hip = ids[bi * 2], hd = ids[bi * 2 + 1];
   const id = nm ? (nm.name ? `${nm.name}${nm.des ? ' (' + nm.des + ')' : ''}` : nm.des) : hip ? `HIP ${hip}` : hd ? `HD ${hd}` : `star ${bi}`;
   const rs = radius[bi] / 7.3535e-8, md = measuredDiam.get(bi);
@@ -826,6 +857,17 @@ function drawHud(now, frozen) {
     + (st.msg && performance.now() < st.msg.until ? `<div class="msg">${st.msg.text}</div>` : '');
 }
 
+// ---------- any star: a HYG index (number) or a Gaia key ('g:node:k') ----------
+function starOf(key) {
+  if (typeof key === 'number') {
+    const i = key;
+    return { pos: [S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]], r: radius[i], teff: S.teff[i], absmag: S.absmag[i],
+      sun: i === SUN_I, rot: rotators.get(i) };
+  }
+  return gaia && gaia.star(key);
+}
+const starTarget = key => (typeof key === 'number' ? { kind: 'star', i: key } : { kind: 'gaia', key });
+
 // ---------- stars as discs ----------
 let frameNo = 0, discList = [];
 function pickDiscs(pixAng) {
@@ -839,6 +881,12 @@ function pickDiscs(pixAng) {
     const m = S.absmag[i] + 2.5 * Math.log10(Math.max(d2, 1e-30) / (P.PC_LY * P.PC_LY)) - 5;
     if (m < bm) { bm = m; bi = i; }
   }
+  if (gaia) gaia.forEachNear(x, 1, (key, sx, sy, sz, r, te, am) => {      // Gaia stars within a light-year or so
+    const dx = sx - x[0], dy = sy - x[1], dz = sz - x[2], d2 = dx * dx + dy * dy + dz * dz, ang = r / Math.sqrt(d2);
+    if (ang > 0.25 * pixAng) best.push([ang, key]);
+    const m = am + 2.5 * Math.log10(Math.max(d2, 1e-30) / (P.PC_LY * P.PC_LY)) - 5;
+    if (m < bm) { bm = m; bi = key; }
+  });
   best.sort((a, b) => b[0] - a[0]);
   discList = best.slice(0, discs.pool.length).map(b => b[1]);
   brightest = { i: bi, m: bm };
@@ -862,13 +910,13 @@ function placeCamera() {
 // the ship is lit by the brightest star in its sky (the Sun near home; out between the stars, almost nothing)
 let brightest = { i: -1, m: 99 };
 function lightShip() {
-  if (brightest.i < 0) return;
-  const i = brightest.i;
-  const rel = [S.hi[i * 3] + S.lo[i * 3] - ship.x[0], S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - ship.x[1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - ship.x[2]];
-  const d = Math.hypot(...rel), m = S.absmag[i] + 5 * Math.log10(Math.max(d / P.PC_LY, 1e-12)) - 5;
+  if (brightest.i === -1) return;
+  const s = starOf(brightest.i); if (!s) return;
+  const rel = s.pos.map((v, j) => v - ship.x[j]);
+  const d = Math.hypot(...rel), m = s.absmag + 5 * Math.log10(Math.max(d / P.PC_LY, 1e-12)) - 5;
   starLight.position.set(rel[0] / d * 1000, rel[1] / d * 1000, rel[2] / d * 1000);
   starLight.intensity = Math.min(6, 3 * Math.pow(10, -0.4 * (m + 26.74)));
-  starLight.color.setRGB(...rgb(S.teff[i]));
+  starLight.color.setRGB(...rgb(s.teff));
 }
 
 // ---------- loop ----------
@@ -890,15 +938,15 @@ function frame(now) {
   const pixAng = camera.fov * Math.PI / 180 / innerHeight;
   if (frameNo++ % 10 === 0) pickDiscs(pixAng);
   const shown = discList.map(i => {
-    const rel = [S.hi[i * 3] + S.lo[i * 3] - ship.x[0], S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - ship.x[1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - ship.x[2]];
-    return { i, rel, r: radius[i], teff: S.teff[i], sun: i === SUN_I, rot: rotators.get(i), pos: [S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]] };
-  });
+    const s = starOf(i); if (!s) return null;
+    return { i, ...s, rel: s.pos.map((v, j) => v - ship.x[j]) };
+  }).filter(Boolean);
   for (const d of shown) {
     const dist = Math.hypot(...d.rel);
-    if (radius[d.i] / dist < 1.5 * pixAng || !screenOf(d.rel, view)) continue;
+    if (d.r / dist < 1.5 * pixAng || !screenOf(d.rel, view)) continue;
     const D = view.phi > 0 ? P.aberrate((d.rel[0] * view.dir[0] + d.rel[1] * view.dir[1] + d.rel[2] * view.dir[2]) / dist, view.phi).D : 1;
     const mDisc = SUN_MAG - 2.5 * (logY(d.teff * D) - logY(SUN_T)) - 2.5 * Math.log10(pixSr / SUN_SR);
-    if (mDisc + 0.85 < mlim) { mlim = mDisc + 0.85; dazzle = d.i === SUN_I ? 'the Sun' : targetInfo({ kind: 'star', i: d.i }).name; }
+    if (mDisc + 0.85 < mlim) { mlim = mDisc + 0.85; dazzle = d.i === SUN_I ? 'the Sun' : targetInfo(starTarget(d.i)).name; }
   }
   discs.update(shown, utNow(ship));
   S.uniforms.uPixAng.value = pixAng;
@@ -913,6 +961,7 @@ function frame(now) {
   cmb.uniforms.uMlim.value = mlim; cmb.uniforms.uPixSr.value = pixSr;
   SHARED.uVdir.value.set(...view.dir); SHARED.uPhi.value = view.phi;
   const { frozen } = solar.update(utNow(ship), ship.x);
+  if (gaia && frameNo % 15 === 0) gaia.update(ship.x);
   placeCamera();
   camera.updateMatrixWorld();
   solar.setView(camera);
@@ -936,5 +985,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { gaia, starOf, pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');

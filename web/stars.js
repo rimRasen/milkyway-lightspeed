@@ -125,3 +125,24 @@ export async function loadStars(url, tableTex, radius) {
 
 /** Exact star position in light-years (double). */
 export const starPos = (S, i) => [S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]];
+
+/**
+ * Points for any batch of stars sharing the star shader. `hi`/`lo` are positions (light-years) split into
+ * float32 parts; the batch gets its own camera uniforms (so positions can be stored relative to a node centre),
+ * and shares everything else with `shared` (the main star uniforms).
+ */
+export function makeStarPoints({ hi, lo, absmag, teff, radius }, shared) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(hi, 3));
+  g.setAttribute('hi', new THREE.BufferAttribute(hi, 3));
+  g.setAttribute('lo', new THREE.BufferAttribute(lo, 3));
+  g.setAttribute('absmag', new THREE.BufferAttribute(absmag, 1));
+  g.setAttribute('teff', new THREE.BufferAttribute(teff, 1));
+  g.setAttribute('radius', new THREE.BufferAttribute(radius, 1));
+  const uniforms = { ...shared, uCamHi: { value: new THREE.Vector3() }, uCamLo: { value: new THREE.Vector3() } };
+  const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms,
+    blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  const points = new THREE.Points(g, mat);
+  points.frustumCulled = false;
+  return { points, uniforms };
+}
