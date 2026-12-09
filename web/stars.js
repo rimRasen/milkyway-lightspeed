@@ -4,6 +4,10 @@
 import * as THREE from 'three';
 import { table, TABLE_N, LOG_T0, LOG_T1 } from './light.js';
 
+// The GPU works in units of a billionth of a light-year (~9,461 km). In light-years, nearby surfaces are so
+// close to zero that the logarithmic depth buffer can't tell front from back.
+export const WORLD = 1e9;
+
 // GLSL shared with the planets: aberrate a camera-relative direction and give the Doppler factor.
 export const ABERRATE_GLSL = /* glsl */`
 uniform vec3 uVdir;      // unit velocity, galaxy frame
@@ -29,12 +33,13 @@ attribute vec3 hi;
 attribute vec3 lo;
 attribute float absmag;
 attribute float teff;
+attribute float radius;                 // light-years
 uniform vec3 uCamHi, uCamLo;
-uniform float uMlim, uPx;
+uniform float uMlim, uPx, uPixAng;
 uniform sampler2D uTab;
 ${ABERRATE_GLSL}
 varying vec3 vCol;
-varying float vI, vGlow, vSize;
+varying float vI, vGlow, vSize, vHalo;
 const float LT0 = ${LOG_T0.toFixed(1)}, LT1 = ${LOG_T1.toFixed(1)};
 vec4 tab(float T) {
   float lt = log(T) / log(10.0);
@@ -54,9 +59,12 @@ void main() {
   m += -2.5 * (t1.a - t0.a - 2.0 * log(D) / log(10.0));
   float I = pow(10.0, -0.4 * (m - uMlim));             // 1 = just at the visibility limit
   vCol = t1.rgb;
-  vI = pow(min(I, 1.0), 1.3);                                        // faint stars fade out gently
+  // once the star is big enough to be drawn as a sphere (stardisc.js), drop the point and keep only a soft glow
+  float disc = smoothstep(0.25, 1.5, radius / length(rel) / uPixAng);
+  vI = pow(min(I, 1.0), 2.2) * (1.0 - disc);                        // faint stars fade out gently (output is sRGB-encoded)
+  vHalo = 1.0 - 0.6 * disc;
   vGlow = clamp(log(max(I, 1.0)) / log(10.0) / 7.0, 0.0, 1.0);     // 0 at the limit, 1 for the Sun from a few AU
-  gl_Position = projectionMatrix * viewMatrix * vec4(seen, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(seen * ${WORLD.toExponential()}, 1.0);
   vSize = I < 0.05 ? 0.0 : 5.0 + 40.0 * vGlow + 60.0 * vGlow * vGlow; // px
   gl_PointSize = vSize * uPx;
   #include <logdepthbuf_vertex>
@@ -65,7 +73,7 @@ void main() {
 const FS = /* glsl */`
 #include <logdepthbuf_pars_fragment>
 varying vec3 vCol;
-varying float vI, vGlow, vSize;
+varying float vI, vGlow, vSize, vHalo;
 void main() {
   #include <logdepthbuf_fragment>
   vec2 p = gl_PointCoord * 2.0 - 1.0;
@@ -73,8 +81,9 @@ void main() {
   float r = length(p) * vSize * 0.5;                        // px from the centre
   float sig = 0.7 + 1.6 * vGlow;
   float core = exp(-r * r / (2.0 * sig * sig)) * (1.0 + 2.0 * vGlow);
-  float halo = vGlow * exp(-r / (1.0 + 7.0 * vGlow)) * 1.2 * (1.0 - length(p));
+  float halo = vGlow * exp(-r / (1.0 + 7.0 * vGlow)) * 1.2 * (1.0 - length(p)) * vHalo;
   gl_FragColor = vec4(vCol * (vI * core + halo), 1.0);
+  #include <colorspace_fragment>
 }`;
 
 export function makeTableTexture() {
@@ -85,7 +94,7 @@ export function makeTableTexture() {
 }
 
 /** Load stars from data/hyg.bin and return {points, uniforms, raw}. */
-export async function loadStars(url, tableTex) {
+export async function loadStars(url, tableTex, radius) {
   const buf = new Float32Array(await (await fetch(url)).arrayBuffer());
   const n = buf.length / 8;
   const hi = new Float32Array(n * 3), lo = new Float32Array(n * 3), absmag = new Float32Array(n), teff = new Float32Array(n);
@@ -101,10 +110,11 @@ export async function loadStars(url, tableTex) {
   g.setAttribute('lo', new THREE.BufferAttribute(lo, 3));
   g.setAttribute('absmag', new THREE.BufferAttribute(absmag, 1));
   g.setAttribute('teff', new THREE.BufferAttribute(teff, 1));
+  g.setAttribute('radius', new THREE.BufferAttribute(radius, 1));
   const uniforms = {
     uCamHi: { value: new THREE.Vector3() }, uCamLo: { value: new THREE.Vector3() },
     uVdir: { value: new THREE.Vector3(0, 0, 1) }, uPhi: { value: 0 },
-    uMlim: { value: 7 }, uPx: { value: window.devicePixelRatio || 1 }, uTab: { value: tableTex },
+    uMlim: { value: 7 }, uPx: { value: window.devicePixelRatio || 1 }, uTab: { value: tableTex }, uPixAng: { value: 1e-3 },
   };
   const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms,
     blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });

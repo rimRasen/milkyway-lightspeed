@@ -10,6 +10,7 @@ Everything you see is real: every star is a catalogued star at its measured posi
 
 - **The Solar System** at its real positions today, with real sizes and rotation; Earth and Moon in NASA imagery.
 - **108,404 real stars** (HYG catalogue) in 3D, coloured by their measured temperature. Fly to Betelgeuse and Orion falls apart into a different shape.
+- **Stars up close are spheres** at their real size: 768 from measured diameters (Betelgeuse ~700 times the Sun's radius, Sirius 1.7, Vega 2.7), the rest from their luminosity and temperature. They darken towards the edge as real stars do, and your eyes adapt to their glare. No surface detail is invented: the only star whose surface we can show is the Sun, which wears NASA SDO's white-light image of the day, sunspots and all, turning with the Sun.
 - **Realistic physics.** Thrust from 1 g to 1,000 g. You get ever closer to light speed but never reach it. Two clocks: a year at 1 g from rest takes 1.19 years on Earth; a trip to the galactic centre at 1 g (accelerate, flip, brake) takes about 20 years on board and 26,000 on Earth.
 - **What a fast ship sees:**
   - the stars crowd into the direction you're heading (aberration)
@@ -52,7 +53,7 @@ The physics tests check, among others: 1 g in light-years per year², a 1 g flip
 
 ## Code
 
-`web/physics.js` relativistic ship motion and aberration · `web/light.js` blackbody colour and brightness · `web/stars.js` star rendering (positions split into float32 high + low parts for precision anywhere in the galaxy) · `web/cmb.js` the Big Bang afterglow · `web/solar.js` the Solar System · `web/main.js` controls, HUD, labels · `tools/build_data.py` builds the data files.
+`web/physics.js` relativistic ship motion and aberration · `web/light.js` blackbody colour and brightness · `web/stars.js` star rendering (positions split into float32 high + low parts for precision anywhere in the galaxy) · `web/cmb.js` the Big Bang afterglow · `web/stardisc.js` stars as spheres, the Sun's SDO surface · `web/solar.js` the Solar System · `web/main.js` controls, HUD, labels · `tools/build_data.py` builds the data files.
 
 ## Credits
 

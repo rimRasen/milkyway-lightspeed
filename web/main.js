@@ -6,6 +6,7 @@ import { loadStars, makeTableTexture } from './stars.js';
 import { makeSolar, SHARED, VALID_YEARS } from './solar.js';
 import { table, makeLogY } from './light.js';
 import { makeCMB, peakT, SUN_T, SUN_MAG, SUN_SR } from './cmb.js';
+import { makeStarDiscs } from './stardisc.js';
 
 const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
@@ -17,21 +18,30 @@ renderer.setPixelRatio(window.devicePixelRatio || 1);
 renderer.setSize(innerWidth, innerHeight);
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(num('fov', 60), innerWidth / innerHeight, 1e-13, 1e7);   // light-years; near ≈ 1 km
+const camera = new THREE.PerspectiveCamera(num('fov', 60), innerWidth / innerHeight, 1e-4, 1e17);   // GPU units (1e-9 ly ≈ 9,461 km): near ≈ 1 km, far 1e8 ly
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 // ---------- data ----------
 const tab = table(), logY = makeLogY(tab), tableTex = makeTableTexture();
-const [S, meta, ids] = await Promise.all([
-  loadStars('data/hyg.bin', tableTex),
+const radius = await fetch('data/hyg-radius.bin').then(r => r.arrayBuffer()).then(b => new Float32Array(b));
+const [S, meta, ids, sunInfo, radii] = await Promise.all([
+  loadStars('data/hyg.bin', tableTex, radius),
   fetch('data/hyg.json').then(r => r.json()),
   fetch('data/hyg-ids.bin').then(r => r.arrayBuffer()).then(b => new Int32Array(b)),
+  fetch('data/sun.json').then(r => r.json()).catch(() => null),
+  fetch('data/radii.json').then(r => r.json()),
 ]);
+const measuredDiam = new Map(radii.measured.map(([i, d, e, n]) => [i, { d, e, n }]));
 scene.add(S.points);
 const cmb = makeCMB(tableTex, logY(SUN_T));
 scene.add(cmb.mesh);
-const solar = makeSolar(scene, new THREE.TextureLoader());
+const loader = new THREE.TextureLoader();
+const solar = makeSolar(scene, loader);
+solar.bodies.find(b => b.name === 'Sun').mesh.visible = false;      // the Sun is drawn as a star (stardisc.js)
+const sunTex = loader.load('tex/sun.png');
+const discs = makeStarDiscs(scene, { tableTex, logYSun: logY(SUN_T), sunTex, sunInfo });
 const names = new Map(meta.names.map(([i, name, des]) => [i, { name, des }]));
+const SUN_I = meta.names.find(([, n]) => n === 'Sun')[0];
 const named = meta.names.map(([i]) => i);
 document.getElementById('loading').remove();
 
@@ -59,7 +69,7 @@ const WARP = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10];
 const MAX_LY_PER_S = 20000;      // fast-forward eases off so one real second never covers more than this (a fifth of the galaxy)
 const st = {
   thrustI: 0, warpI: num('warp', 0), paused: false, fx: q.get('fx') !== '0', brake: false,
-  keys: new Set(), mlim: num('mlim', 6.5), lightPhi: Math.atanh(0.99999),
+  keys: new Set(), mlim: num('mlim', 6), lightPhi: Math.atanh(0.99999),
 };
 if (q.get('light') === '1') { ship.light = true; ship.ldir = forward(); }
 
@@ -254,7 +264,9 @@ function nearestStar() {
   }
   const nm = names.get(bi), hip = ids[bi * 2], hd = ids[bi * 2 + 1];
   const id = nm ? (nm.name ? `${nm.name}${nm.des ? ' (' + nm.des + ')' : ''}` : nm.des) : hip ? `HIP ${hip}` : hd ? `HD ${hd}` : `star ${bi}`;
-  return `${id}, ${fmtDist(Math.sqrt(best))}`;
+  const rs = radius[bi] / 7.3535e-8, md = measuredDiam.get(bi);
+  const size = bi === SUN_I ? '' : rs > 0 ? ` · ${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (${md ? 'measured' : 'from brightness and temperature'})` : ' · size not reliably known';
+  return `${id}, ${fmtDist(Math.sqrt(best))}${size}`;
 }
 const hud = document.getElementById('hud'), modeEl = document.getElementById('mode');
 function drawHud(now, frozen) {
@@ -271,6 +283,7 @@ function drawHud(now, frozen) {
     <div class="row"><span class="k">Nearest star</span><span>${nearest.text}</span></div>
     <div class="row"><span class="k">Engine</span><span>${ship.light ? '—' : `${THRUST[st.thrustI]} g${thrusting ? (st.brake ? ' · braking' : ' · firing') : ''}`}</span></div>
     <div class="row"><span class="k">Fast-forward</span><span>${w === 1 ? 'real time' : '×' + fmtFactor(w) + ` (1 s = ${fmtDur(w / P.YEAR_S)} ${ship.light ? 'Earth' : 'ship'} time)`}${limited ? ' <span class="k">· eased off</span>' : ''}</span></div>
+    ${discList.includes(SUN_I) && radius[SUN_I] / Math.hypot(...ship.x) > 0.004 && sunInfo ? `<div class="row"><span class="k">Sun's surface</span><span>NASA SDO image, ${new Date(sunInfo.image_time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span></div>` : ''}
     ${st.tPeak > 700 ? `<div class="row"><span class="k">Sky ahead</span><span>Big Bang afterglow shifted to ${fmtN(Math.round(st.tPeak / 10) * 10)} K</span></div>` : ''}
     ${st.adapted ? '<div class="k">Eyes adapted to the glow: faint stars are washed out</div>' : ''}
     ${Math.hypot(...ship.x) > 150000 ? '<div class="warn">Outside the Milky Way: nothing out here is in the data yet. H to go home.</div>' : ''}
@@ -278,6 +291,20 @@ function drawHud(now, frozen) {
   modeEl.innerHTML = (ship.light ? '<div class="imp">LIGHT-SPEED MODE · physically impossible</div>' : '<div>Realistic physics</div>')
     + `<div class="k">View effects ${st.fx ? 'on' : 'off'}${ship.light && st.fx ? ' (as at 99.999% c)' : ''}</div>`
     + (st.paused ? '<div class="warn">Paused</div>' : '');
+}
+
+// ---------- stars as discs ----------
+let frameNo = 0, discList = [];
+function pickDiscs(pixAng) {
+  const best = [];
+  const x = ship.x;
+  for (let i = 0; i < S.n; i++) {
+    const dx = S.hi[i * 3] + S.lo[i * 3] - x[0], dy = S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - x[1], dz = S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - x[2];
+    const ang = radius[i] / Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (ang > 0.25 * pixAng) best.push([ang, i]);
+  }
+  best.sort((a, b) => b[0] - a[0]);
+  discList = best.slice(0, discs.pool.length).map(b => b[1]);
 }
 
 // ---------- loop ----------
@@ -291,7 +318,24 @@ function frame(now) {
   // the eye adapts: when the shifted background glows, faint stars drop below what can be seen
   const pixSr = (camera.fov * Math.PI / 180 / (innerHeight * renderer.getPixelRatio())) ** 2;
   const tPeak = peakT(view.phi), mPeak = SUN_MAG - 2.5 * (logY(tPeak) - logY(SUN_T)) - 2.5 * Math.log10(pixSr / SUN_SR);
-  const mlim = Math.min(st.mlim, mPeak + 1.19);
+  let mlim = Math.min(st.mlim, mPeak + 1.19);
+  // stars close enough to show as discs; the eye adapts to the brightest disc in view
+  const pixAng = camera.fov * Math.PI / 180 / innerHeight;
+  if (frameNo++ % 10 === 0) pickDiscs(pixAng);
+  const shown = discList.map(i => {
+    const rel = [S.hi[i * 3] + S.lo[i * 3] - ship.x[0], S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - ship.x[1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - ship.x[2]];
+    return { i, rel, r: radius[i], teff: S.teff[i], sun: i === SUN_I };
+  });
+  for (const d of shown) {
+    const dist = Math.hypot(...d.rel);
+    if (radius[d.i] / dist < 1.5 * pixAng || !screenOf(d.rel, view)) continue;
+    const D = view.phi > 0 ? P.aberrate((d.rel[0] * view.dir[0] + d.rel[1] * view.dir[1] + d.rel[2] * view.dir[2]) / dist, view.phi).D : 1;
+    const mDisc = SUN_MAG - 2.5 * (logY(d.teff * D) - logY(SUN_T)) - 2.5 * Math.log10(pixSr / SUN_SR);
+    mlim = Math.min(mlim, mDisc + 0.85);     // disc centre a little below full white, so the darker limb shows
+  }
+  discs.update(shown, utNow(ship));
+  S.uniforms.uPixAng.value = pixAng;
+  discs.shared.uVdir.value.set(...view.dir); discs.shared.uPhi.value = view.phi; discs.shared.uMlim.value = mlim; discs.shared.uPixSr.value = pixSr;
   st.tPeak = tPeak; st.mlimEff = mlim; st.adapted = mlim < st.mlim - 0.05;
   S.uniforms.uVdir.value.set(...view.dir); S.uniforms.uPhi.value = view.phi; S.uniforms.uMlim.value = mlim;
   Object.assign(cmb.uniforms.uPhi, { value: view.phi }); cmb.uniforms.uVdir.value.set(...view.dir);
@@ -308,5 +352,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { ship, st, camera, S, solar, cmb, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { ship, st, camera, S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');

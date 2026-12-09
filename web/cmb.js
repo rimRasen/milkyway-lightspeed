@@ -49,6 +49,7 @@ void main() {
   float I = pow(10.0, -0.4 * (m - uMlim)) / 3.0;      // a star at the limit spreads over ~3 pixels
   if (I < 1e-3) discard;
   gl_FragColor = vec4(t.rgb * min(I, 1.5), 1.0);
+  #include <colorspace_fragment>
 }`;
 
 export function makeCMB(tableTex, logYSun) {

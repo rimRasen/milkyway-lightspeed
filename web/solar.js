@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import * as A from 'astronomy-engine';
 import { AU_LY } from './physics.js';
-import { ABERRATE_GLSL } from './stars.js';
+import { ABERRATE_GLSL, WORLD } from './stars.js';
 
 const KM_LY = 1000 / 9460730472580800;
 export const BODIES = [
@@ -76,11 +76,11 @@ export function makeSolar(scene, loader) {
       b.pos = [v.x * AU_LY, v.y * AU_LY, v.z * AU_LY];
       const ax = A.RotationAxis(b.body, time);
       const m = rotz((ax.ra * 15 + 90) * D2R).multiply(rotx((90 - ax.dec) * D2R)).multiply(rotz(ax.spin * D2R)).multiply(LOCAL_TO_BODY);
-      m.scale(new THREE.Vector3(b.r, b.r, b.r));
-      m.setPosition(b.pos[0] - cam[0], b.pos[1] - cam[1], b.pos[2] - cam[2]);
+      m.scale(new THREE.Vector3(b.r * WORLD, b.r * WORLD, b.r * WORLD));
+      m.setPosition((b.pos[0] - cam[0]) * WORLD, (b.pos[1] - cam[1]) * WORLD, (b.pos[2] - cam[2]) * WORLD);
       b.mesh.matrix.copy(m); b.mesh.matrixWorldNeedsUpdate = true;
     }
-    sun.position.set(-cam[0], -cam[1], -cam[2]);
+    sun.position.set(-cam[0] * WORLD, -cam[1] * WORLD, -cam[2] * WORLD);
     return { frozen: Math.abs(yrs) > VALID_YEARS };
   }
   return { bodies, update, sun };

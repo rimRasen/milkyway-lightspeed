@@ -12,4 +12,12 @@ function Get-File($url, $out) {
 Get-File 'https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v41.csv' (Join-Path $raw 'hyg.csv')
 Get-File 'https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x5400x2700.jpg' (Join-Path $raw 'bmng_dec_5400.jpg')
 Get-File 'https://astrogeology.usgs.gov/ckan/dataset/db948a2d-4d6a-4775-a0d3-12613d36f9e7/resource/d24d5ef3-abc5-42ee-ac7c-4c3261106327/download/moon_lro_lroc-wac_mosaic_global_1024.jpg' (Join-Path $raw 'moon_1024.jpg')
+New-Item -ItemType Directory -Force (Join-Path $raw 'jmdc'), (Join-Path $raw 'sdo') | Out-Null
+Get-File 'https://jmdc.jmmc.fr/' (Join-Path $raw 'jmdc\jmdc.html')
+# the Sun as SDO saw it today; delete .cache\raw\sdo to fetch a newer one
+$sdo = Join-Path $raw 'sdo\latest_4096_HMII.jpg'
+if (-not (Test-Path $sdo)) {
+  $r = Invoke-WebRequest -Uri 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_4096_HMII.jpg' -OutFile $sdo -UseBasicParsing -PassThru
+  "Last-Modified: $($r.Headers['Last-Modified'])" | Set-Content -Encoding ascii (Join-Path $raw 'sdo\h_latest_4096_HMII.jpg.txt')
+}
 python -I (Join-Path $root 'tools\build_data.py') $raw (Join-Path $root 'web')
