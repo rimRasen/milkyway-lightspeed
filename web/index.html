@@ -17,7 +17,18 @@
   #mode { position: fixed; right: 10px; top: 10px; text-align: right; text-shadow: 0 0 4px #000; pointer-events: none; background: rgba(4, 7, 16, .55); border-radius: 8px; padding: 6px 10px; }
   #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
   .lb { position: absolute; transform: translate(8px, -50%); white-space: nowrap; font-size: 12px; color: #b9c6e4; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  .lb { pointer-events: auto; cursor: pointer; }
+  .lb:hover { color: #fff; text-decoration: underline; }
   .lb.pl { color: #ffe3a8; }
+  #tmark { position: fixed; pointer-events: none; z-index: 2; }
+  #tmark .box { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; border: 1.5px solid #7fd4ff;
+    clip-path: polygon(0 0, 35% 0, 35% 2px, 2px 2px, 2px 35%, 0 35%, 0 65%, 2px 65%, 2px calc(100% - 2px), 35% calc(100% - 2px), 35% 100%, 65% 100%, 65% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 65%, 100% 65%, 100% 35%, calc(100% - 2px) 35%, calc(100% - 2px) 2px, 65% 2px, 65% 0, 100% 0, 100% 100%, 0 100%); }
+  #tmark .arrow { display: none; position: absolute; left: -9px; top: -7px; width: 0; height: 0; border-left: 18px solid #7fd4ff; border-top: 7px solid transparent; border-bottom: 7px solid transparent; transform-origin: 9px 7px; }
+  #tmark.edge .box { display: none; } #tmark.edge .arrow { display: block; }
+  #tmark .tx { position: absolute; left: 22px; top: -8px; white-space: nowrap; font-size: 12px; color: #cfe9ff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  #tmark.edge .tx { left: -60px; top: 14px; }
+  #tmark .ap { color: #8dffb0; }
+  #mode .msg { color: #8dffb0; margin-top: 2px; }
   .lb.pl::before { content: ''; position: absolute; left: -11px; top: 50%; width: 5px; height: 5px; margin-top: -3px; border: 1px solid #ffe3a8; border-radius: 50%; }
   #help { position: fixed; right: 14px; bottom: 12px; background: rgba(8, 12, 24, .82); border: 1px solid #2a3552; border-radius: 8px; padding: 10px 14px; max-width: 330px; }
   #help h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #fff; }
@@ -36,6 +47,7 @@
 <body>
 <div id="loading">Loading 108,404 real stars…</div>
 <div id="labels"></div>
+<div id="tmark" style="display:none"><div class="box"></div><div class="arrow"></div><div class="tx"></div></div>
 <div id="hud"></div>
 <div id="mode"></div>
 <div id="help">
@@ -46,6 +58,8 @@
     <tr><td>C</td><td>chase camera / cockpit</td></tr>
     <tr><td>W / S</td><td>main engine / nose thrusters</td></tr>
     <tr><td>B</td><td>brake: turn tail-first and fire to a stop</td></tr>
+    <tr><td>Click a name · T</td><td>target it · T picks what's mid-screen</td></tr>
+    <tr><td>G</td><td>autopilot to the target · Esc clears</td></tr>
     <tr><td>1 – 4</td><td>thrust 1 g, 10 g, 100 g, 1000 g</td></tr>
     <tr><td>, / .</td><td>fast-forward slower / faster</td></tr>
     <tr><td>Space</td><td>pause</td></tr>

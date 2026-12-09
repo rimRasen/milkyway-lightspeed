@@ -101,7 +101,7 @@ cv.addEventListener('pointermove', e => {
   const k = camera.fov * Math.PI / 180 / innerHeight, dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k;
   if (drag.orbit && st.cam === 'chase') {          // look around the ship
     st.orbit.yaw -= dx * 2; st.orbit.pitch = Math.max(-1.45, Math.min(1.45, st.orbit.pitch - dy * 2));
-  } else { turn(dx, dy, 0); st.turnIn.yaw += -dx * 30; st.turnIn.pitch += dy * 30; }
+  } else { turn(dx, dy, 0); st.turnIn.yaw += -dx * 30; st.turnIn.pitch += dy * 30; cancelAuto(); }
   drag = { ...drag, x: e.clientX, y: e.clientY };
 });
 function turn(yaw, pitch, roll) {
@@ -125,13 +125,17 @@ addEventListener('keydown', e => {
   else if (k === 'v') st.fx = !st.fx;
   else if (k === 'c') { st.cam = st.cam === 'chase' ? 'cockpit' : 'chase'; st.orbit = { yaw: 0, pitch: 0 }; }
   else if (k === 'o') st.orbit = { yaw: 0, pitch: 0 };
-  else if (k === 'b') st.brake = !ship.light && Math.hypot(...ship.u) > 0;
+  else if (k === 'b') { cancelAuto(); st.brake = !ship.light && Math.hypot(...ship.u) > 0; }
+  else if (k === 't') targetNearestCentre();
+  else if (k === 'g') engageAuto();
+  else if (k === 'escape') { cancelAuto(); st.target = null; }
   else if (k === 'l') {
+    cancelAuto();
     ship.light = !ship.light;
     if (ship.light) ship.ldir = forward(); else ship.u = [0, 0, 0];      // dropping out of light speed leaves the ship at rest
   }
   else if (k === 'h') {      // start over: back near Earth, clocks reset
-    Object.assign(ship, { x: [...home.pos], u: [0, 0, 0], light: false, tau: 0, t: 0 }); st.brake = false; st.warpI = 0;
+    Object.assign(ship, { x: [...home.pos], u: [0, 0, 0], light: false, tau: 0, t: 0 }); st.brake = false; st.warpI = 0; cancelAuto();
     lookAt(home.earth.map((v, i) => v - ship.x[i]));
   }
   else if (k === '-') st.mlim = Math.max(2, st.mlim - 0.5);
@@ -148,24 +152,16 @@ function simulate(dtReal) {
   const yawIn = (k.has('arrowleft') || k.has('a') ? 1 : 0) - (k.has('arrowright') || k.has('d') ? 1 : 0);
   const pitchIn = (k.has('arrowup') ? 1 : 0) - (k.has('arrowdown') ? 1 : 0);
   const rollIn = (k.has('q') ? 1 : 0) - (k.has('e') ? 1 : 0);
-  if (yawIn || pitchIn || rollIn) turn(yawIn * 0.9 * dtReal, -pitchIn * 0.9 * dtReal, rollIn * 1.2 * dtReal);
+  if (yawIn || pitchIn || rollIn) { turn(yawIn * 0.9 * dtReal, -pitchIn * 0.9 * dtReal, rollIn * 1.2 * dtReal); cancelAuto(); }
+  if (k.has('w') || k.has('s')) cancelAuto();
   st.turnIn.yaw += yawIn; st.turnIn.pitch += pitchIn; st.turnIn.roll += rollIn;
+  if (st.ap && !ship.light && !st.paused) { autopilot(dtReal); return; }
   // braking turns the ship tail-first, then fires the main engine
   if (st.brake && !ship.light) {
     const ul = Math.hypot(...ship.u);
     if (ul === 0) st.brake = false;
     else {
-      const want = new THREE.Vector3(...ship.u.map(v => -v / ul)), f = new THREE.Vector3(...forward());
-      const ang = f.angleTo(want);
-      if (ang > 0.035) {
-        const axis = new THREE.Vector3().crossVectors(f, want);
-        if (axis.lengthSq() < 1e-12) axis.set(0, 1, 0).applyQuaternion(shipQ);
-        axis.normalize();
-        shipQ.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, Math.min(ang, 1.4 * dtReal))).normalize();
-        const local = axis.clone().applyQuaternion(shipQ.clone().invert());
-        st.turnIn.yaw += local.y * 2; st.turnIn.pitch += local.x * 2;
-      }
-      st.brakeAligned = ang <= 0.035;
+      st.brakeAligned = slewToward(ship.u.map(v => -v / ul), dtReal) <= 0.035;
     }
   }
   st.firing = ship.light || st.paused ? 0 : st.brake ? (st.brakeAligned ? 1 : 0) : k.has('w') ? 1 : k.has('s') ? -1 : 0;
@@ -196,6 +192,191 @@ function simulate(dtReal) {
   }
 }
 
+// Turn the ship towards a direction at the RCS rate; returns the angle still to go (radians).
+function slewToward(dir, dtReal, rate = 1.4) {
+  const want = new THREE.Vector3(...dir), f = new THREE.Vector3(...forward());
+  const ang = f.angleTo(want);
+  if (ang > 1e-4) {
+    const axis = new THREE.Vector3().crossVectors(f, want);
+    if (axis.lengthSq() < 1e-12) axis.set(0, 1, 0).applyQuaternion(shipQ);
+    axis.normalize();
+    shipQ.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, Math.min(ang, rate * dtReal))).normalize();
+    const local = axis.clone().applyQuaternion(shipQ.clone().invert());
+    if (ang > 0.01) { st.turnIn.yaw += local.y * 2; st.turnIn.pitch += local.x * 2; }
+  }
+  return Math.max(0, ang - rate * dtReal);
+}
+
+// ---------- targets, autopilot, collisions ----------
+const KM = 1000 / P.LY_M;
+function targetInfo(t) {
+  if (!t) return null;
+  if (t.kind === 'body') {
+    const b = solar.bodies.find(x => x.name === t.name);
+    const r = t.name === 'Sun' ? radius[SUN_I] : b.r;
+    return { name: t.name, pos: b.pos, r, stop: Math.max(r * (t.name === 'Sun' ? 6 : 4), 2000 * KM), body: t.name !== 'Sun' };
+  }
+  const i = t.i, nm = names.get(i), r = radius[i];
+  const pos = [S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]];
+  const name = nm ? (nm.name || nm.des) : ids[i * 2] ? `HIP ${ids[i * 2]}` : `HD ${ids[i * 2 + 1]}`;
+  return { name, pos, r, stop: r > 0 ? r * 6 : 50 * P.AU_LY };
+}
+function setTarget(t) { st.target = t; cancelAuto(); }
+function cancelAuto() { if (st.ap) { st.ap = null; st.msg = { text: 'Autopilot off', until: performance.now() + 1500 }; } }
+function engageAuto() {
+  const T = targetInfo(st.target);
+  if (!T) { st.msg = { text: 'No target: click a name, or press T to pick what is in the middle of the screen', until: performance.now() + 3500 }; return; }
+  if (ship.light) { ship.light = false; ship.u = [0, 0, 0]; }
+  st.brake = false;
+  const d = Math.hypot(...T.pos.map((v, i) => v - ship.x[i])) - T.stop;
+  if (d < T.stop * 0.2) { st.msg = { text: `Already at ${T.name}`, until: performance.now() + 2000 }; return; }
+  const a = THRUST[st.thrustI] * P.G, trip = P.flipTrip(d, a);
+  // pick a fast-forward so the trip takes about 12 seconds of real time
+  // moving relative to the target (for a planet or moon, its own orbital velocity counts)? then first stop relative to it
+  const tv = st.target.kind === 'body' && st.target.name !== 'Sun' ? solar.velAt(st.target.name, utNow(ship)) : [0, 0, 0];
+  const relMoving = Math.hypot(...ship.u.map((v, i) => v - tv[i])) > 1e-9;
+  st.ap = { t: st.target, phase: relMoving ? 'flip' : 'turn', stopFirst: relMoving,
+            warp: Math.min(1e10, Math.max(1, trip.tau * P.YEAR_S / 12)), tries: 0, trip };
+}
+function autopilot(dtReal) {
+  const T0 = targetInfo(st.ap.t);
+  if (!T0) { st.ap = null; return; }
+  // Fly in the target's own frame: a planet or moon moves (the Moon at ~30 km/s round the Sun), and the ship
+  // has to match its velocity. Planet speeds are ~1e-4 c, so subtracting velocities is accurate here.
+  const moving = st.ap.t.kind === 'body' && st.ap.t.name !== 'Sun';
+  const ut = utNow(ship), tp = moving ? solar.posAt(st.ap.t.name, ut) : T0.pos, tv = moving ? solar.velAt(st.ap.t.name, ut) : [0, 0, 0];
+  const real = ship;
+  const rel = { x: real.x.map((v, i) => v - tp[i]), u: real.u.map((v, i) => v - tv[i]), tau: real.tau, t: real.t, light: false };
+  const T = { ...T0, pos: [0, 0, 0] };
+  autopilotIn(rel, T, dtReal);
+  const tp1 = moving ? solar.posAt(st.ap?.t.name ?? T0.name, utNow(rel)) : tp;
+  real.x = rel.x.map((v, i) => v + tp1[i]);
+  real.u = rel.u.map((v, i) => v + tv[i]);
+  real.tau = rel.tau; real.t = rel.t;
+}
+function autopilotIn(ship, T, dtReal) {
+  const a = THRUST[st.thrustI] * P.G;
+  const relOf = () => T.pos.map((v, i) => v - ship.x[i]);
+  const ap = st.ap;
+  st.firing = 0;
+  if (ap.phase === 'turn' || ap.phase === 'flip') {            // turning happens with time held still
+    const ul = Math.hypot(...ship.u);
+    if (ap.phase === 'flip' && ul === 0) { ap.phase = 'turn'; return; }
+    const r = relOf(), d = Math.hypot(...r);
+    const want = ap.phase === 'turn' ? r.map(v => v / d) : ship.u.map(v => -v / ul);
+    if (slewToward(want, dtReal, 1.6) < 0.003) ap.phase = ap.phase === 'turn' ? 'burn' : 'brake';
+    st.warpEff = 0;
+    return;
+  }
+  const g0 = P.gammaOf(ship.u), warp = Math.min(ap.warp, MAX_LY_PER_S * P.YEAR_S / g0);
+  st.warpEff = warp;
+  const tEnd = ship.t + MAX_LY_PER_S * dtReal;
+  let rem = dtReal * warp / P.YEAR_S;
+  st.firing = 1;
+  if (ap.phase === 'burn') {
+    for (let k = 0; k < 64 && rem > 0 && ship.t < tEnd; k++) {
+      const r = relOf(), d = Math.hypot(...r), n = r.map(v => v / d);
+      slewToward(n, 0.05, 1);
+      const h = Math.min(rem, (tEnd - ship.t) / P.gammaOf(ship.u), 1 / a);
+      // flip when the distance left equals the distance needed to stop: (cosh φ − 1) / a
+      const left = s => Math.hypot(...T.pos.map((v, i) => v - s.x[i])) - T.stop - (Math.cosh(P.rapidityOf(s.u)) - 1) / a;
+      const save = JSON.parse(JSON.stringify(ship));
+      P.step(ship, a, n, h);
+      if (left(ship) <= 0) {
+        let lo = 0, hi = h;
+        for (let it = 0; it < 40; it++) {
+          const mid = (lo + hi) / 2; Object.assign(ship, JSON.parse(JSON.stringify(save))); P.step(ship, a, n, mid);
+          if (left(ship) > 0) lo = mid; else hi = mid;
+        }
+        Object.assign(ship, JSON.parse(JSON.stringify(save))); P.step(ship, a, n, lo);
+        ap.phase = 'flip';
+        return;
+      }
+      rem -= h;
+    }
+    return;
+  }
+  // brake: main engine against the velocity until the ship is at rest
+  for (let k = 0; k < 64 && rem > 0 && ship.t < tEnd; k++) {
+    const ul = Math.hypot(...ship.u);
+    if (ul === 0) break;
+    const h = Math.min(rem, (tEnd - ship.t) / P.gammaOf(ship.u), 1 / a);
+    const n = ship.u.map(v => -v / ul);
+    slewToward(n, 0.05, 1);
+    if (P.step(ship, a, n, h, true)) break;
+    rem -= h;
+  }
+  if (Math.hypot(...ship.u) === 0) {
+    const d = Math.hypot(...relOf()), err = Math.abs(d - T.stop);
+    if (ap.stopFirst) { ap.stopFirst = false; ap.phase = 'turn'; return; }
+    if (err < 0.25 * T.stop || ++ap.tries > 4) {
+      st.ap = null; st.warpI = 0;
+      st.msg = { text: `Arrived at ${T.name}`, until: performance.now() + 3000 };
+      lookAt(relOf());
+    } else ap.phase = 'turn';
+  }
+}
+function collide() {
+  const hit = (pos, r, name, vel = [0, 0, 0]) => {
+    const rel = ship.x.map((v, i) => v - pos[i]), d = Math.hypot(...rel);
+    if (!(r > 0) || d >= r * 1.002) return false;
+    const n = d > 0 ? rel.map(v => v / d) : forward().map(v => -v);
+    ship.x = pos.map((v, i) => v + n[i] * r * 1.03); ship.u = [...vel]; ship.light = false;      // left resting on it, moving with it
+    st.brake = false; st.ap = null;
+    st.msg = { text: `Stopped at the surface of ${name}`, until: performance.now() + 3000 };
+    return true;
+  };
+  for (const b of solar.bodies) if (hit(b.pos, b.name === 'Sun' ? radius[SUN_I] : b.r, b.name, b.name === 'Sun' ? [0, 0, 0] : solar.velAt(b.name, utNow(ship)))) return;
+  for (const i of discList) if (i !== SUN_I && hit([S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]], radius[i], targetInfo({ kind: 'star', i }).name)) return;
+}
+// screen position even when off-screen or behind (for the edge arrow)
+function screenRaw(rel, view) {
+  const d = Math.hypot(...rel); if (!(d > 0)) return null;
+  let n = rel.map(v => v / d);
+  if (view.phi > 0) {
+    const c = n[0] * view.dir[0] + n[1] * view.dir[1] + n[2] * view.dir[2], ab = P.aberrate(c, view.phi);
+    const perp = n.map((v, i) => v - c * view.dir[i]), pl = Math.hypot(...perp), s2 = Math.sqrt(Math.max(0, 1 - ab.c * ab.c));
+    n = pl > 1e-12 ? view.dir.map((v, i) => ab.c * v + s2 * perp[i] / pl) : view.dir.map(v => (c > 0 ? v : -v));
+  }
+  const v = new THREE.Vector3(...n).applyMatrix4(camera.matrixWorldInverse);
+  return { x: v.x, y: v.y, z: v.z };
+}
+function targetNearestCentre() {
+  const view = viewState(), cx = innerWidth / 2, cy = innerHeight / 2;
+  let best = null, bd = Math.min(innerWidth, innerHeight) * 0.35;
+  const consider = (t, rel) => { const s = screenOf(rel, view); if (!s) return; const d = Math.hypot(s[0] - cx, s[1] - cy); if (d < bd) { bd = d; best = t; } };
+  if (Math.hypot(...ship.x) < 0.05) for (const b of solar.bodies) consider({ kind: 'body', name: b.name }, b.pos.map((v, i) => v - ship.x[i]));
+  for (const i of labelled.concat(discList)) consider({ kind: 'star', i }, [S.hi[i * 3] + S.lo[i * 3] - ship.x[0], S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - ship.x[1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - ship.x[2]]);
+  if (best) setTarget(best); else st.msg = { text: 'Nothing near the middle of the screen to target', until: performance.now() + 2000 };
+}
+const tmark = document.getElementById('tmark');
+function drawTarget(view) {
+  const T = targetInfo(st.target);
+  if (!T) { tmark.style.display = 'none'; return; }
+  const rel = T.pos.map((v, i) => v - ship.x[i]), d = Math.hypot(...rel);
+  const r = screenRaw(rel, view);
+  const p = new THREE.Vector3(r.x, r.y, r.z).applyMatrix4(camera.projectionMatrix);
+  let x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight, edge = false;
+  if (r.z > 0 || x < 30 || x > innerWidth - 30 || y < 30 || y > innerHeight - 30) {
+    // off screen: pin to the edge in its direction
+    let dx = r.x, dy = -r.y; if (r.z > 0 && Math.hypot(dx, dy) < 1e-9) dy = 1;
+    const k = Math.min((innerWidth / 2 - 40) / Math.max(Math.abs(dx), 1e-9), (innerHeight / 2 - 40) / Math.max(Math.abs(dy), 1e-9));
+    x = innerWidth / 2 + dx * k; y = innerHeight / 2 + dy * k; edge = Math.atan2(dy, dx);
+  }
+  let lit = '';
+  if (T.body) {
+    const toSun = T.pos.map(v => -v), toShip = rel.map(v => -v);
+    const c = (toSun[0] * toShip[0] + toSun[1] * toShip[1] + toSun[2] * toShip[2]) / (Math.hypot(...toSun) * Math.hypot(...toShip));
+    lit = ` · ${Math.round((1 + c) / 2 * 100)}% of its face lit`;
+  }
+  const ap = st.ap ? { turn: 'turning towards it', burn: 'accelerating', flip: 'turning round to brake', brake: 'braking' }[st.ap.phase] : null;
+  tmark.style.display = ''; tmark.style.left = x + 'px'; tmark.style.top = y + 'px';
+  tmark.className = edge === false ? '' : 'edge';
+  tmark.querySelector('.arrow').style.transform = edge === false ? '' : `rotate(${edge}rad)`;
+  tmark.querySelector('.tx').innerHTML = `<b>${T.name}</b> · ${fmtDist(Math.max(0, d - T.r))}${lit}<br>` +
+    (ap ? `<span class="ap">Autopilot: ${ap}</span>` : '<span class="k">G: autopilot there · Esc: clear</span>');
+}
+
 // ---------- view: what the ship sees ----------
 function viewState() {
   const ul = Math.hypot(...ship.u);
@@ -206,14 +387,17 @@ const split = v => { const h = Math.fround(v); return [h, Math.fround(v - h)]; }
 
 // ---------- labels ----------
 const lbRoot = document.getElementById('labels');
+lbRoot.addEventListener('click', e => { const el = e.target.closest('.lb'); if (el && el._tgt) setTarget(el._tgt); });
 const pool = [];
 const placed = [];
-function label(i, text, x, y, cls) {
+let labelled = [];
+function label(i, text, x, y, cls, tgt) {
   if (placed.some(([px, py]) => Math.abs(px - x) < 70 && Math.abs(py - y) < 14)) return i;   // skip overlapping labels
   placed.push([x, y]);
   let el = pool[i];
   if (!el) { el = pool[i] = document.createElement('div'); lbRoot.appendChild(el); }
   el.className = 'lb ' + cls; el.textContent = text; el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.display = '';
+  el._tgt = tgt;
   return i + 1;
 }
 const tmp = new THREE.Vector3();
@@ -249,18 +433,19 @@ function drawLabels(view) {
     for (const b of solar.bodies) {
       if (b.name === 'Sun' && sunDist < 1e-4) continue;
       const s = screenOf(b.pos.map((v, i) => v - ship.x[i]), view);
-      if (s) n = label(n, b.name, s[0], s[1], 'pl');
+      if (s) n = label(n, b.name, s[0], s[1], 'pl', { kind: 'body', name: b.name });
     }
   }
   const lim = Math.min((st.mlimEff ?? st.mlim) - 4.5, 2.2);
   const cand = [];
   for (const i of named) { const a = apparentMag(i, view); if (a.m < lim && a.d > 1e-6) cand.push([a.m, i, a.p]); }
   cand.sort((x, y) => x[0] - y[0]);
+  labelled = cand.slice(0, 40).map(c => c[1]);
   for (const [, i, p] of cand.slice(0, 40)) {
     const s = screenOf(p, view);
     if (!s) continue;
     const nm = names.get(i);
-    n = label(n, nm.name || nm.des, s[0], s[1], 'st');
+    n = label(n, nm.name || nm.des, s[0], s[1], 'st', { kind: 'star', i });
   }
   for (let i = n; i < pool.length; i++) pool[i].style.display = 'none';
 }
@@ -316,6 +501,13 @@ function nearestStar() {
   const size = bi === SUN_I ? '' : rs > 0 ? ` · ${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (${md ? 'measured' : 'from brightness and temperature'})` : ' · size not reliably known';
   return `${id}, ${fmtDist(Math.sqrt(best))}${size}`;
 }
+// speed relative to a targeted planet or moon (they move at tens of km/s round the Sun)
+function relSpeedRow() {
+  const t = st.target;
+  if (!t || t.kind !== 'body' || t.name === 'Sun' || ship.light) return '';
+  const tv = solar.velAt(t.name, utNow(ship)), du = ship.u.map((v, i) => v - tv[i]), b = Math.hypot(...du);
+  return `<div class="row"><span class="k">Relative to ${t.name}</span><span>${b < 1e-3 ? fmtN(b * 299792.458, 2) + ' km/s' : fmtN(b * 100, 2) + '% of light speed'}</span></div>`;
+}
 const hud = document.getElementById('hud'), modeEl = document.getElementById('mode');
 function drawHud(now, frozen) {
   if (now - nearest.t > 500) nearest = { t: now, text: nearestStar() };
@@ -324,21 +516,23 @@ function drawHud(now, frozen) {
   const w = st.warpEff ?? WARP[st.warpI], limited = w < WARP[st.warpI] * 0.999;
   hud.innerHTML = `
     <div class="big">${fmtSpeed()}</div>
+    ${relSpeedRow()}
     <div class="row"><span class="k">Time on board runs</span><span>${ship.light ? '<span class="imp">stopped</span>' : g < 1.0000001 ? 'normally' : fmtFactor(g) + '× slower'}</span></div>
     <div class="row"><span class="k">Ship clock</span><span>${fmtDur(ship.tau)}</span></div>
     <div class="row"><span class="k">Earth clock</span><span>${fmtDur(ship.t)} · ${fmtDate(utNow(ship))}</span></div>
     <div class="row"><span class="k">From the Sun</span><span>${fmtDist(Math.hypot(...ship.x))}</span></div>
     <div class="row"><span class="k">Nearest star</span><span>${nearest.text}</span></div>
     <div class="row"><span class="k">Engine</span><span>${ship.light ? '—' : `${THRUST[st.thrustI]} g${thrusting ? (st.brake ? ' · braking' : ' · firing') : ''}`}</span></div>
-    <div class="row"><span class="k">Fast-forward</span><span>${w === 1 ? 'real time' : '×' + fmtFactor(w) + ` (1 s = ${fmtDur(w / P.YEAR_S)} ${ship.light ? 'Earth' : 'ship'} time)`}${limited ? ' <span class="k">· eased off</span>' : ''}</span></div>
+    <div class="row"><span class="k">Fast-forward</span><span>${st.ap ? (w === 0 ? 'time held while the ship turns' : `×${fmtFactor(w)}, set by the autopilot`) : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` (1 s = ${fmtDur(w / P.YEAR_S)} ${ship.light ? 'Earth' : 'ship'} time)`}${limited ? ' <span class="k">· eased off</span>' : ''}</span></div>
     ${sunInfo && radius[SUN_I] / Math.hypot(...ship.x) > 4 * camera.fov * Math.PI / 180 / innerHeight && screenOf(ship.x.map(v => -v), viewState()) ? `<div class="row"><span class="k">Sun's surface</span><span>NASA SDO image, ${new Date(sunInfo.image_time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span></div>` : ''}
     ${st.tPeak > 700 ? `<div class="row"><span class="k">Sky ahead</span><span>Big Bang afterglow shifted to ${fmtN(Math.round(st.tPeak / 10) * 10)} K</span></div>` : ''}
-    ${st.adapted ? '<div class="k">Eyes adapted to the glow: faint stars are washed out</div>' : ''}
+    ${st.adapted ? `<div class="k">${st.dazzle ? `Dazzled by ${st.dazzle}: faint things can't be seen` : 'Eyes adapted to the glow: faint stars are washed out'}</div>` : ''}
     ${Math.hypot(...ship.x) > 150000 ? '<div class="warn">Outside the Milky Way: nothing out here is in the data yet. H to go home.</div>' : ''}
     ${frozen ? '<div class="warn">Planet positions are only computed within 4,000 years of 2000.</div>' : ''}`;
   modeEl.innerHTML = (ship.light ? '<div class="imp">LIGHT-SPEED MODE · physically impossible</div>' : '<div>Realistic physics</div>')
     + `<div class="k">View effects ${st.fx ? 'on' : 'off'}${ship.light && st.fx ? ' (as at 99.999% c)' : ''}</div>`
-    + (st.paused ? '<div class="warn">Paused</div>' : '');
+    + (st.paused ? '<div class="warn">Paused</div>' : '')
+    + (st.msg && performance.now() < st.msg.until ? `<div class="msg">${st.msg.text}</div>` : '');
 }
 
 // ---------- stars as discs ----------
@@ -391,13 +585,14 @@ let last = performance.now();
 function frame(now) {
   const dtReal = Math.min(0.1, (now - last) / 1000); last = now;
   simulate(dtReal);
+  collide();
   const view = viewState();
   const [hx, lx] = split(ship.x[0]), [hy, ly] = split(ship.x[1]), [hz, lz] = split(ship.x[2]);
   S.uniforms.uCamHi.value.set(hx, hy, hz); S.uniforms.uCamLo.value.set(lx, ly, lz);
   // the eye adapts: when the shifted background glows, faint stars drop below what can be seen
   const pixSr = (camera.fov * Math.PI / 180 / (innerHeight * renderer.getPixelRatio())) ** 2;
   const tPeak = peakT(view.phi), mPeak = SUN_MAG - 2.5 * (logY(tPeak) - logY(SUN_T)) - 2.5 * Math.log10(pixSr / SUN_SR);
-  let mlim = Math.min(st.mlim, mPeak + 1.19);
+  let mlim = Math.min(st.mlim, mPeak + 1.19), dazzle = null;
   // stars close enough to show as discs; the eye adapts to the brightest disc in view
   const pixAng = camera.fov * Math.PI / 180 / innerHeight;
   if (frameNo++ % 10 === 0) pickDiscs(pixAng);
@@ -410,12 +605,12 @@ function frame(now) {
     if (radius[d.i] / dist < 1.5 * pixAng || !screenOf(d.rel, view)) continue;
     const D = view.phi > 0 ? P.aberrate((d.rel[0] * view.dir[0] + d.rel[1] * view.dir[1] + d.rel[2] * view.dir[2]) / dist, view.phi).D : 1;
     const mDisc = SUN_MAG - 2.5 * (logY(d.teff * D) - logY(SUN_T)) - 2.5 * Math.log10(pixSr / SUN_SR);
-    mlim = Math.min(mlim, mDisc + 0.85);     // disc centre a little below full white, so the darker limb shows
+    if (mDisc + 0.85 < mlim) { mlim = mDisc + 0.85; dazzle = d.i === SUN_I ? 'the Sun' : targetInfo({ kind: 'star', i: d.i }).name; }
   }
   discs.update(shown, utNow(ship));
   S.uniforms.uPixAng.value = pixAng;
   discs.shared.uVdir.value.set(...view.dir); discs.shared.uPhi.value = view.phi; discs.shared.uMlim.value = mlim; discs.shared.uPixSr.value = pixSr;
-  st.tPeak = tPeak; st.mlimEff = mlim; st.adapted = mlim < st.mlim - 0.05;
+  st.tPeak = tPeak; st.mlimEff = mlim; st.adapted = mlim < st.mlim - 0.05; st.dazzle = dazzle;
   S.uniforms.uVdir.value.set(...view.dir); S.uniforms.uPhi.value = view.phi; S.uniforms.uMlim.value = mlim;
   Object.assign(cmb.uniforms.uPhi, { value: view.phi }); cmb.uniforms.uVdir.value.set(...view.dir);
   cmb.uniforms.uMlim.value = mlim; cmb.uniforms.uPixSr.value = pixSr;
@@ -435,11 +630,12 @@ function frame(now) {
   }
   st.turnIn = { yaw: 0, pitch: 0, roll: 0 };
   drawLabels(view);
+  drawTarget(view);
   drawHud(now, frozen);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { ship, st, camera, shipQ, craft, S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');

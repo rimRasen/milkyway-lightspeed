@@ -83,5 +83,19 @@ export function makeSolar(scene, loader) {
     sun.position.set(-cam[0] * WORLD, -cam[1] * WORLD, -cam[2] * WORLD);
     return { frozen: Math.abs(yrs) > VALID_YEARS };
   }
-  return { bodies, update, sun };
+  /** Heliocentric position (ly) of a body at Earth time ut (days since J2000). */
+  function posAt(name, ut) {
+    const time = A.MakeTime(Math.max(-VALID_YEARS, Math.min(VALID_YEARS, ut / 365.25)) * 365.25);
+    if (name === 'Sun') return [0, 0, 0];
+    let v;
+    if (name === 'Moon') { const e = A.HelioVector(A.Body.Earth, time), g = A.GeoVector(A.Body.Moon, time, false); v = { x: e.x + g.x, y: e.y + g.y, z: e.z + g.z }; }
+    else v = A.HelioVector(A.Body[name], time);
+    return [v.x * AU_LY, v.y * AU_LY, v.z * AU_LY];
+  }
+  /** Velocity (ly per Earth year, i.e. fraction of c) of a body at Earth time ut. */
+  function velAt(name, ut) {
+    const h = 0.01, a = posAt(name, ut - h), b = posAt(name, ut + h);
+    return a.map((v, i) => (b[i] - v) / (2 * h / 365.25));
+  }
+  return { bodies, update, sun, posAt, velAt };
 }

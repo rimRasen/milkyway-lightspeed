@@ -62,10 +62,10 @@ void main() {
   // once the star is big enough to be drawn as a sphere (stardisc.js), drop the point and keep only a soft glow
   float disc = smoothstep(0.25, 1.5, radius / length(rel) / uPixAng);
   vI = pow(min(I, 1.0), 2.2) * (1.0 - disc);                        // faint stars fade out gently (output is sRGB-encoded)
-  vHalo = 1.0 - 0.6 * disc;
+  vHalo = 1.0;                         // the glare around a bright disc stays (the disc hides the part behind it)
   vGlow = clamp(log(max(I, 1.0)) / log(10.0) / 7.0, 0.0, 1.0);     // 0 at the limit, 1 for the Sun from a few AU
   gl_Position = projectionMatrix * viewMatrix * vec4(seen * ${WORLD.toExponential()}, 1.0);
-  vSize = I < 0.05 ? 0.0 : 5.0 + 40.0 * vGlow + 60.0 * vGlow * vGlow; // px
+  vSize = I < 0.05 ? 0.0 : 5.0 + 40.0 * vGlow + 60.0 * vGlow * vGlow + 140.0 * disc * vGlow; // px
   gl_PointSize = vSize * uPx;
   #include <logdepthbuf_vertex>
 }`;

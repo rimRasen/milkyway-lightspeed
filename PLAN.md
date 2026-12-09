@@ -47,7 +47,8 @@ Browser + three.js (WebGL), like the Earth project; a Windows desktop wrapper la
 
 1. **Flight core** — repo; real Solar System; ~108,000 HYG stars in 3D; realistic mode with both clocks and fast-forward; light-speed mode; the relativistic view. Tests: a 1 g trip to Proxima, aberration at 0.9 c.
    *Added:* stars as spheres up close at their real size (measured diameters from JMDC, else from luminosity and temperature), limb darkening, eye adaptation; the Sun with the day's NASA SDO image.
-2. **Navigation** — search; autopilot with arrival times; launch from Earth's globe; info cards; exoplanet systems; real maps for the planets and major moons; Saturn's rings.
+   *Added:* a 3D ship with chase and cockpit cameras; targets, an autopilot that matches a moving planet's velocity, and stopping at surfaces.
+2. **Navigation** — search; arrival times; launch from Earth's globe; info cards; exoplanet systems; real maps for the planets and major moons; Saturn's rings.
 3. **Gaia at scale** — data pipeline, streaming star map, true colours and brightness, position uncertainty.
 4. **The whole galaxy** — spiral-arm tracers, clusters, pulsars, black holes, galactic centre, Magellanic Clouds, 3D dust, galaxy map.
 5. **Time** — stars moving over time, light-travel-time view.
