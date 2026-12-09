@@ -50,7 +50,8 @@ scene.add(S.points);
 const cmb = makeCMB(tableTex, logY(SUN_T));
 scene.add(cmb.mesh);
 const loader = new THREE.TextureLoader();
-const solar = makeSolar(scene, loader);
+const worlds = await fetch('data/worlds.json').then(r => r.json()).catch(() => ({}));
+const solar = makeSolar(scene, loader, worlds);
 solar.bodies.find(b => b.name === 'Sun').mesh.visible = false;      // the Sun is drawn as a star (stardisc.js)
 const sunTex = loader.load('tex/sun.png');
 const discs = makeStarDiscs(scene, { tableTex, logYSun: logY(SUN_T), sunTex, sunInfo });
@@ -59,8 +60,8 @@ const SUN_I = meta.names.find(([, n]) => n === 'Sun')[0];
 const named = meta.names.map(([i]) => i);
 document.getElementById('loading').remove();
 // ---------- search ----------
-const BODY_NAMES = ['Sun', 'Mercury', 'Venus', 'Earth', 'Moon', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
-const searchIndex = buildIndex({ names: meta.names, ids, count: S.n, bodies: BODY_NAMES,
+const searchIndex = buildIndex({ names: meta.names, ids, count: S.n,
+  bodies: solar.bodies.map(b => ({ name: b.name, sub: b.name === 'Sun' ? 'our star' : b.kind === 'moon' ? `moon of ${b.parent}` : b.name === 'Pluto' ? 'dwarf planet' : 'planet' })),
   mag: i => S.absmag[i] + 5 * Math.log10(Math.max(Math.hypot(S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]) / P.PC_LY, 1e-9)) - 5 });
 const qInput = document.getElementById('q'), qList = document.getElementById('qr');
 let qResults = [], qSel = 0;
@@ -892,6 +893,7 @@ function frame(now) {
   const { frozen } = solar.update(utNow(ship), ship.x);
   placeCamera();
   camera.updateMatrixWorld();
+  solar.setView(camera);
   { const ty = Math.tan(camera.fov * Math.PI / 360); cmb.uniforms.uTan.value.set(ty * camera.aspect, ty); } cmb.uniforms.uCamWorld.value.copy(camera.matrixWorld);
   renderer.clear();
   renderer.render(scene, camera);

@@ -44,7 +44,10 @@ function forms(des) {
  */
 export function buildIndex({ names, ids, count, bodies, mag = () => 0 }) {
   const entries = [];
-  for (const b of bodies) entries.push({ label: b, sub: b === 'Sun' ? 'our star' : b === 'Moon' ? "Earth's moon" : 'planet', keys: [fold(b)], target: { kind: 'body', name: b }, kind: 'body' });
+  for (const x of bodies) {
+    const b = typeof x === 'string' ? x : x.name, sub = typeof x === 'string' ? (b === 'Sun' ? 'our star' : b === 'Moon' ? "Earth's moon" : 'planet') : x.sub;
+    entries.push({ label: b, sub, keys: [fold(b)], target: { kind: 'body', name: b }, kind: 'body' });
+  }
   for (const [i, name, des] of names) {
     if (name === 'Sun') continue;
     const keys = [];

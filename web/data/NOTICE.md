@@ -10,7 +10,17 @@ Everything shown is real, measured data. Each source keeps its own licence.
 | `../tex/earth.jpg` | Earth, December | NASA Earth Observatory, Blue Marble Next Generation (Reto Stöckli) | NASA imagery, free to use with credit |
 | `../tex/moon.jpg` | Moon | NASA LRO LROC WAC global mosaic, via USGS Astrogeology | Public domain |
 
+| `../tex/jupiter.jpg` | Jupiter | Cassini ISS cylindrical map PIA07782 (NASA/JPL/Space Science Institute), natural colour, December 2000 — Jupiter's clouds have moved on since | NASA imagery |
+| `../tex/mercury.jpg` | Mercury | MESSENGER/USGS global mosaic PIA12397 (2009; the poles had not been imaged yet and are black), brightness tinted with Mercury's average colour | NASA imagery |
+| `../tex/saturn_rings.png` | Saturn's rings, C ring to F ring | Cassini natural-colour radial scan PIA11142 (NASA/JPL/SSI), calibrated on five ring edges (checked against the Encke gap and F ring to 0.3%); opacity estimated from brightness | NASA imagery |
+| `../tex/mars.jpg`, `pluto.jpg`, and the moons' maps | Mars, Pluto, Charon, Jupiter's four large moons, Phobos, Deimos, Saturn's and Uranus's major moons, Triton | [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) texture maps from Viking, Voyager, Galileo, Cassini and New Horizons imagery; areas never imaged are left black or flat | Public domain |
+| `../tex/earth_night.jpg`, `earth_clouds.jpg` | Earth's city lights and one day's clouds | NASA Black Marble 2016; NASA GIBS satellite clouds (VIIRS, MODIS), via the Earth project | NASA imagery |
+| `worlds.json` | Moon orbits | [NASA JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) state vectors for the build date, propagated as two-body Kepler orbits (accurate for weeks to months; long-term perturbations are not modelled). Jupiter's four large moons come from astronomy-engine's theory instead | Free to use |
+
 Built-in values, not files:
+
+- **True colours** where a planet shows no surface to the eye: Venus's cloud deck, Saturn, Titan's haze; Uranus and Neptune after Irwin et al. 2024 (MNRAS 527, 11521), which showed Neptune is only slightly bluer than Uranus.
+- **Polar flattening** of Earth, Mars, Jupiter, Saturn, Uranus and Neptune (measured values).
 
 - **Planet positions and rotation**: [astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT), from the VSOP87 planetary theory and IAU rotation models.
 - **Cosmic microwave background**: temperature 2.72548 K (Fixsen 2009, ApJ 707, 916); dipole from the Sun's motion, 369.82 km/s towards RA 167.94°, Dec −6.94° (Planck 2018 results I).

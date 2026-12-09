@@ -21,3 +21,13 @@ if (-not (Test-Path $sdo)) {
   "Last-Modified: $($r.Headers['Last-Modified'])" | Set-Content -Encoding ascii (Join-Path $raw 'sdo\h_latest_4096_HMII.jpg.txt')
 }
 python -I (Join-Path $root 'tools\build_data.py') $raw (Join-Path $root 'web')
+# planet and moon maps, Saturn's rings, moon orbits (JPL Horizons)
+$maps = Join-Path $raw 'maps'; New-Item -ItemType Directory -Force (Join-Path $maps 'nasa3d'), (Join-Path $maps 'pj') | Out-Null
+$n3d = 'Mars','Pluto','Jupiter - Io (A)','Jupiter - Europa','Jupiter - Ganymede','Jupiter - Callisto','Mars - Phobos','Mars - Deimos','Saturn - Mimas','Saturn - Enceladus','Saturn - Tethys','Saturn - Dione','Saturn - Rhea','Saturn - Iapetus','Uranus - Miranda','Uranus - Ariel','Uranus - Umbriel','Uranus - Titania','Uranus - Oberon','Neptune - Triton','Pluto - Charon'
+foreach ($d in $n3d) { Get-File ('https://raw.githubusercontent.com/nasa/NASA-3D-Resources/master/' + [uri]::EscapeDataString("Images and Textures/$d/$d.jpg").Replace('%2F', '/')) (Join-Path $maps "nasa3d\$d.jpg") }
+$pj = 'https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia'
+Get-File "$pj/pia07/pia07782/PIA07782.jpg" (Join-Path $maps 'pj\PIA07782.jpg')
+Get-File "$pj/pia12/pia12397/PIA12397.jpg" (Join-Path $maps 'pj\PIA12397.jpg')
+Get-File "$pj/pia11/pia11142/PIA11142.jpg" (Join-Path $maps 'pj\PIA11142.jpg')
+$earthTex = Join-Path (Split-Path -Parent $root) 'Earth\web\tex'
+python -I (Join-Path $root 'tools\build_worlds.py') $raw (Join-Path $root 'web') --earth-tex $earthTex
