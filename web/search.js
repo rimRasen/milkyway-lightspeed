@@ -42,7 +42,7 @@ function forms(des) {
 /**
  * entries: [{ label, sub, keys: [folded strings], target, kind }]. Build once; query is fast enough for every keystroke.
  */
-export function buildIndex({ names, ids, count, bodies, mag = () => 0 }) {
+export function buildIndex({ names, ids, count, bodies, mag = () => 0, extra = [] }) {
   const entries = [];
   for (const x of bodies) {
     const b = typeof x === 'string' ? x : x.name, sub = typeof x === 'string' ? (b === 'Sun' ? 'our star' : b === 'Moon' ? "Earth's moon" : 'planet') : x.sub;
@@ -58,6 +58,7 @@ export function buildIndex({ names, ids, count, bodies, mag = () => 0 }) {
     if (hd) keys.push(`hd ${hd}`);
     entries.push({ label: name || des, sub: [name ? des : '', hip ? `HIP ${hip}` : hd ? `HD ${hd}` : ''].filter(Boolean).join(' · '), keys, target: { kind: 'star', i }, kind: 'star', mag: mag(i) });
   }
+  for (const x of extra) entries.push({ label: x.label, sub: x.sub, keys: [fold(x.label), ...(x.keys || [])], target: x.target, kind: 'other' });
   // catalogue numbers for every star, looked up directly rather than listed
   const hipIndex = new Map(), hdIndex = new Map();
   for (let i = 0; i < count; i++) { if (ids[i * 2]) hipIndex.set(ids[i * 2], i); if (ids[i * 2 + 1]) hdIndex.set(ids[i * 2 + 1], i); }

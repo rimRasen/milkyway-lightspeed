@@ -31,6 +31,10 @@ Get-File "$pj/pia12/pia12397/PIA12397.jpg" (Join-Path $maps 'pj\PIA12397.jpg')
 Get-File "$pj/pia11/pia11142/PIA11142.jpg" (Join-Path $maps 'pj\PIA11142.jpg')
 $earthTex = Join-Path (Split-Path -Parent $root) 'Earth\web\tex'
 python -I (Join-Path $root 'tools\build_worlds.py') $raw (Join-Path $root 'web') --earth-tex $earthTex
+# the galaxy layer: clusters, Cepheids, masers, pulsars, black holes
+python -I (Join-Path $root 'tools\fetch_galaxy.py') (Join-Path $raw 'galaxy')
+tar -xzf (Join-Path $raw 'galaxy\psrcat_pkg.tar.gz') -C (Join-Path $raw 'galaxy')
+python -I (Join-Path $root 'tools\build_galaxy.py') (Join-Path $raw 'galaxy') (Join-Path $root 'web')
 # Gaia DR3 stars brighter than G = 12 (about 3 million; the download takes about an hour)
 python -I (Join-Path $root 'tools\fetch_gaia.py') (Join-Path $raw 'gaia\slices') --workers 6
 python -I (Join-Path $root 'tools\build_gaia.py') (Join-Path $raw 'gaia\slices') (Join-Path $raw 'hyg.csv') (Join-Path $root 'web')

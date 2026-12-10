@@ -4,6 +4,7 @@ import * as A from 'astronomy-engine';
 import * as P from './physics.js';
 import { loadStars, makeTableTexture } from './stars.js';
 import { makeGaia } from './gaia.js';
+import { makeGalaxy, LAYERS } from './galaxy.js';
 import { makeSolar, SHARED, VALID_YEARS } from './solar.js';
 import { table, makeLogY } from './light.js';
 import { makeCMB, peakT, SUN_T, SUN_MAG, SUN_SR } from './cmb.js';
@@ -52,6 +53,8 @@ scene.add(S.points);
 S.uniforms.uFade.value = 0;
 // Gaia DR3: streamed by region (null if the data hasn't been built)
 const gaia = await makeGaia(scene, S.uniforms);
+// clusters, Cepheids, masers, pulsars, black holes (null if the data hasn't been built)
+const galaxy = await makeGalaxy(scene, S.uniforms);
 const cmb = makeCMB(tableTex, logY(SUN_T));
 scene.add(cmb.mesh);
 const loader = new THREE.TextureLoader();
@@ -67,6 +70,12 @@ document.getElementById('loading').remove();
 // ---------- search ----------
 const searchIndex = buildIndex({ names: meta.names, ids, count: S.n,
   bodies: solar.bodies.map(b => ({ name: b.name, sub: b.name === 'Sun' ? 'our star' : b.kind === 'moon' ? `moon of ${b.parent}` : b.name === 'Pluto' ? 'dwarf planet' : 'planet' })),
+  extra: galaxy ? [
+    ...galaxy.layers.blackholes.items.map((it, i) => ({ label: it[0], sub: 'black hole', target: { kind: 'gobj', layer: 'blackholes', i } })),
+    ...galaxy.layers.clusters.items.map((it, i) => ({ label: it[7] || String(it[0]).replace(/_/g, ' '), keys: it[7] ? [String(it[0]).replace(/_/g, ' ').toLowerCase()] : [], sub: `${it[6] === 'g' ? 'globular' : it[6] === 'm' ? 'moving group' : 'open'} cluster · ${Number(it[5]).toLocaleString()} stars`, target: { kind: 'gobj', layer: 'clusters', i } })),
+    ...galaxy.layers.pulsars.items.map((it, i) => ({ label: 'PSR ' + it[0], sub: 'pulsar', target: { kind: 'gobj', layer: 'pulsars', i } })),
+    ...galaxy.layers.masers.items.map((it, i) => ({ label: it[0], sub: 'star-forming region (maser)', target: { kind: 'gobj', layer: 'masers', i } })),
+  ] : [],
   mag: i => S.absmag[i] + 5 * Math.log10(Math.max(Math.hypot(S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]) / P.PC_LY, 1e-9)) - 5 });
 const qInput = document.getElementById('q'), qList = document.getElementById('qr');
 let qResults = [], qSel = 0;
@@ -149,7 +158,9 @@ cv.addEventListener('pointermove', e => {
   if (!drag) return;
   const k = camera.fov * Math.PI / 180 / innerHeight, dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k;
   drag.moved += Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
-  if (drag.orbit && st.cam === 'chase') {          // look around the ship
+  if (st.map) {                                    // galaxy map: drag pans across the disc
+    const m = mapPan(e.clientX - drag.x, e.clientY - drag.y); st.map.c = st.map.c.map((v, i) => v + m[i]);
+  } else if (drag.orbit && st.cam === 'chase') {          // look around the ship
     st.orbit.yaw -= dx * 2; st.orbit.pitch = Math.max(-1.45, Math.min(1.45, st.orbit.pitch - dy * 2));
   } else if (drag.moved >= 5) {                   // steer: the ship turns exactly as far as the mouse moves
     turn(dx, dy, 0); st.av.yaw = st.av.pitch = 0;
@@ -166,6 +177,7 @@ function turn(yaw, pitch, roll) {
   qq.normalize();
 }
 cv.addEventListener('wheel', e => {
+  if (st.map) { st.map.H = Math.min(400000, Math.max(300, st.map.H * Math.exp(e.deltaY * 0.0015))); return; }
   if (st.cam === 'chase' && !e.ctrlKey) st.dist = Math.min(3000, Math.max(45, st.dist * Math.exp(e.deltaY * 0.001)));
   else { camera.fov = Math.min(120, Math.max(0.5, camera.fov * Math.exp(e.deltaY * 0.001))); camera.updateProjectionMatrix(); }
 }, { passive: true });
@@ -184,7 +196,7 @@ addEventListener('keydown', e => {
   else if (k === 'y') { st.fa = !st.fa; st.brake = false; st.msg = { text: st.fa ? 'Flight assist on: the ship flies where it points' : 'Flight assist off: pure physics, turning does not change your course', until: performance.now() + 3000 }; }
   else if (k === 't') targetNearestCentre();
   else if (k === 'g') engageAuto();
-  else if (k === 'escape') { if (pickEl.style.display !== 'none') closePick(); else { cancelAuto(); st.target = null; } }
+  else if (k === 'escape') { if (pickEl.style.display !== 'none') closePick(); else if (st.map) toggleMap(); else { cancelAuto(); st.target = null; } }
   else if (k === 'l') {
     cancelAuto();
     ship.light = !ship.light;
@@ -199,6 +211,8 @@ addEventListener('keydown', e => {
   else if (k === '?') document.getElementById('help').classList.toggle('min');
   else if (k === '/') { e.preventDefault(); qInput.focus(); qInput.select(); }
   else if (k === 'n') { st.facing = !!st.target; cancelAuto(); }
+  else if (k === 'u') toggleMap();
+  else if (k === 'i') document.getElementById('layers').classList.toggle('open');
   else if (k === 'k') { st.realGlare = !st.realGlare; st.msg = { text: st.realGlare ? 'Real glare: a bright star blacks out the sky, as it would for your eyes' : 'Sky kept visible near bright stars', until: performance.now() + 3000 }; }
   else if (k === 'x') st.throttle = 0;
   else if (k === 'z') st.throttle = 1;
@@ -413,6 +427,17 @@ function targetInfo(t) {
     const r = t.name === 'Sun' ? radius[SUN_I] : b.r;
     return { name: t.name, pos: b.pos, r, stop: Math.max(r * (t.name === 'Sun' ? 6 : 4), 2000 * KM), body: t.name !== 'Sun' };
   }
+  if (t.kind === 'gobj') {
+    const it = galaxy.layers[t.layer].items[t.i], pos = it.slice(1, 4);
+    const cat = String(it[0]).replace(/_/g, ' ').trim(), nm = t.layer === 'clusters' && it[7] ? `${it[7]} · ${cat}` : cat;
+    if (t.layer === 'blackholes') {
+      const rs = 2953 * it[4] / P.LY_M;                                    // event horizon (Schwarzschild radius)
+      return { name: nm, pos, r: rs, stop: Math.max(rs * 1000, 20 * P.AU_LY), gobj: t };
+    }
+    const r = t.layer === 'clusters' ? it[4] : t.layer === 'pulsars' ? 10000 / P.LY_M : t.layer === 'masers' ? 0 : 50 * 7.3535e-8;
+    const stop = t.layer === 'clusters' ? Math.max(it[4] * 2.5, 1) : t.layer === 'masers' ? 2 : t.layer === 'pulsars' ? P.AU_LY : 30 * P.AU_LY;
+    return { name: nm, pos, r: t.layer === 'clusters' ? 0 : r, stop, gobj: t };
+  }
   if (t.kind === 'gaia') {
     const s = gaia && gaia.star(t.key);
     if (!s) return null;
@@ -527,7 +552,7 @@ function autopilotIn(ship, T, dtReal) {
   }
 }
 function collide(prev) {
-  const hit = (pos, r, name, vel = [0, 0, 0]) => {
+  const hit = (pos, r, name, vel = () => [0, 0, 0]) => {
     if (!(r > 0)) return false;
     // check the whole path flown this frame, not just where it ended: at high fast-forward a frame can be
     // longer than the body is wide
@@ -540,12 +565,14 @@ function collide(prev) {
     if (tHit < 0) return false;
     const at = a.map((v, i) => v + dv[i] * tHit), d = Math.hypot(...at);
     const n = d > 0 ? at.map(v => v / d) : forward().map(v => -v);
-    ship.x = pos.map((v, i) => v + n[i] * r * 1.03); ship.u = [...vel]; ship.light = false;      // left resting on it, moving with it
+    ship.x = pos.map((v, i) => v + n[i] * r * 1.03); ship.u = [...vel()]; ship.light = false;      // left resting on it, moving with it
     st.brake = false; st.ap = null;
     st.msg = { text: `Stopped at the surface of ${name}`, until: performance.now() + 3000 };
     return true;
   };
-  for (const b of solar.bodies) if (hit(b.pos, b.name === 'Sun' ? radius[SUN_I] : b.r, b.name, b.name === 'Sun' ? [0, 0, 0] : solar.velAt(b.name, utNow(ship)))) return;
+  // the Solar System only matters near the Sun; a body's velocity is worked out only if we actually hit it
+  if (Math.hypot(...ship.x) < 0.1 || Math.hypot(...prev) < 0.1)
+    for (const b of solar.bodies) if (hit(b.pos, b.name === 'Sun' ? radius[SUN_I] : b.r, b.name, () => (b.name === 'Sun' ? [0, 0, 0] : solar.velAt(b.name, utNow(ship))))) return;
   for (const i of discList) { if (i === SUN_I) continue; const s = starOf(i); if (s && hit(s.pos, s.r, targetInfo(starTarget(i)).name)) return; }
 }
 // screen position even when off-screen or behind (for the edge arrow)
@@ -607,23 +634,27 @@ function drawTarget(view) {
 // ---------- click on something: a menu of what to do with it ----------
 const pickEl = document.getElementById('pick');
 function pickAt(x, y) {
-  const view = viewState();
+  const eye = st.map ? mapEye() : ship.x, view = st.map ? { phi: 0, dir: [0, 0, 1] } : viewState();
   let best = null, bd = 16;                       // px
   const near = (t, rel, bonus = 0) => { const s = screenOf(rel, view); if (!s) return; const d = Math.hypot(s[0] - x, s[1] - y) - bonus; if (d < bd) { bd = d; best = t; } };
-  if (Math.hypot(...ship.x) < 0.05) for (const b of solar.bodies) {
+  if (!st.map && Math.hypot(...ship.x) < 0.05) for (const b of solar.bodies) {
     const rel = b.pos.map((v, i) => v - ship.x[i]), d = Math.hypot(...rel);
     const rPx = (b.name === 'Sun' ? radius[SUN_I] : b.r) / d / (camera.fov * Math.PI / 180 / innerHeight);   // clicking anywhere on the disc counts
     near({ kind: 'body', name: b.name }, rel, rPx + 4);
   }
   // stars bright enough to see from here
   const lim = st.mlimEff ?? st.mlim;
-  for (let i = 0; i < S.n; i++) {
+  if (!st.map) for (let i = 0; i < S.n; i++) {
     const a = apparentMag(i, view);
     if (a.m > lim || a.d < 1e-12) continue;
     const rPx = radius[i] / a.d / (camera.fov * Math.PI / 180 / innerHeight);
     near({ kind: 'star', i }, a.p, Math.max(0, rPx) + Math.max(0, (lim - a.m) * 0.8));   // brighter stars are easier to hit
   }
-  if (gaia) for (const l of gaia.loaded.values()) {
+  if (galaxy) for (const [key, L] of Object.entries(galaxy.layers)) {
+    if (!L.points.visible) continue;
+    L.items.forEach((it, i) => near({ kind: 'gobj', layer: key, i }, [it[1] - eye[0], it[2] - eye[1], it[3] - eye[2]], key === 'blackholes' ? 6 : 2));
+  }
+  if (gaia && !st.map) for (const l of gaia.loaded.values()) {
     if (!l.points.visible) continue;
     const c = l.n.c, o = l.off;
     for (let k = 0; k < l.n.n; k++) {
@@ -645,6 +676,15 @@ function openPick(t, x, y) {
     const ro = rotators.get(t.i);
     about = ro ? `spins so fast it bulges: ${ro.req}× the Sun's radius at the equator, ${ro.rpole}× at the poles · ${fmtN(ro.tpole)} K at the poles, ${fmtN(ro.teq)} K at the equator (${ro.source})`
       : rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (${md ? 'measured' : 'from brightness and temperature'}) · ${fmtN(Math.round(S.teff[t.i] / 10) * 10)} K` : 'size not reliably known';
+  } else if (t.kind === 'gobj') {
+    const it = galaxy.layers[t.layer].items[t.i];
+    about = {
+      clusters: () => `${it[6] === 'g' ? 'globular cluster' : it[6] === 'm' ? 'moving group' : 'open cluster'} · ${fmtN(it[5])} member stars measured by Gaia · half of them within ${fmtN(it[4], 1)} ly of the centre (Hunt & Reffert 2023)`,
+      cepheids: () => `Cepheid variable star: brightens and dims every ${fmtN(it[4], 2)} days · about ${fmtN(it[5])} million years old · distance ±${fmtN(it[6] * 3.26)} ly (Skowron et al. 2019)`,
+      masers: () => `high-mass star-forming region with water or methanol masers · ${ARMS[it[4]] || 'arm: ' + it[4]} · distance from its VLBI parallax ±${Math.round(it[5] * 100)}% (Reid et al. 2019)`,
+      pulsars: () => `pulsar: a spinning neutron star, about 20 km across${it[4] ? ` · one turn every ${it[4] < 0.1 ? fmtN(it[4] * 1000, 2) + ' ms' : fmtN(it[4], 3) + ' s'}` : ''} · distance from ${it[5]} (ATNF catalogue)`,
+      blackholes: () => `black hole · ${it[4] > 1e5 ? (it[4] / 1e6).toFixed(2) + ' million' : fmtN(it[4], 1)} times the Sun's mass · event horizon ${fmtN(2.953 * it[4], 0)} km across the radius · ${it[5]}`,
+    }[t.layer]();
   } else if (t.kind === 'gaia') {
     const s = gaia.star(t.key), rs = s.r / 7.3535e-8;
     about = `${rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (from brightness and temperature)` : 'size not reliably known'} · ${fmtN(Math.round(s.teff / 10) * 10)} K · ${fmtDist(Math.hypot(...s.pos))} from the Sun (Gaia DR3; colour not yet corrected for dust)`;
@@ -742,6 +782,17 @@ function drawLabels(view) {
     if (!s) continue;
     const nm = names.get(i);
     n = label(n, nm.name || nm.des, s[0], s[1], 'st', { kind: 'star', i });
+  }
+  if (galaxy) {
+    const pixAng = camera.fov * Math.PI / 180 / innerHeight;
+    const L = galaxy.layers;
+    if (L.blackholes.on) L.blackholes.items.forEach((it, i) => { const s = screenOf([it[1] - ship.x[0], it[2] - ship.x[1], it[3] - ship.x[2]], view); if (s) n = label(n, it[0], s[0] + 6, s[1], 'bh', { kind: 'gobj', layer: 'blackholes', i }); });
+    if (L.clusters.on) {
+      const big = [];
+      L.clusters.items.forEach((it, i) => { const d = Math.hypot(it[1] - ship.x[0], it[2] - ship.x[1], it[3] - ship.x[2]); const px = it[4] / d / pixAng; if (px > 5) big.push([px, i, d]); });
+      big.sort((a, b) => b[0] - a[0]);
+      for (const [, i] of big.slice(0, 12)) { const it = L.clusters.items[i]; const s = screenOf([it[1] - ship.x[0], it[2] - ship.x[1], it[3] - ship.x[2]], view); if (s) n = label(n, String(it[0]).replace(/_/g, ' '), s[0], s[1], 'cl', { kind: 'gobj', layer: 'clusters', i }); }
+    }
   }
   for (let i = n; i < pool.length; i++) pool[i].style.display = 'none';
 }
@@ -897,6 +948,10 @@ function pickDiscs(pixAng) {
 const clamp1 = v => Math.max(-1, Math.min(1, v));
 function placeCamera() {
   craft.group.quaternion.copy(shipQ);
+  if (st.map) {                       // look straight down on the disc, galactic centre "up" from the Sun
+    const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), new THREE.Vector3(...ZG.map(v => -v)), new THREE.Vector3(...XG));
+    camera.quaternion.setFromRotationMatrix(m); return;
+  }
   if (st.cam === 'cockpit') { camera.quaternion.copy(shipQ); return; }
   const orbitQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(st.orbit.pitch, st.orbit.yaw, 0, 'YXZ'));
   const camQ = shipQ.clone().multiply(orbitQ);
@@ -920,6 +975,80 @@ function lightShip() {
   starLight.color.setRGB(...rgb(s.teff));
 }
 
+// ---------- layers panel (I) ----------
+if (galaxy) {
+  const box = document.querySelector('#layers .ls');
+  for (const [key, L] of Object.entries(galaxy.layers)) {
+    const lab = document.createElement('label');
+    lab.innerHTML = `<input type="checkbox" ${L.on ? 'checked' : ''}><span class="sw" style="background:rgb(${L.color.map(c => Math.round(c * 255)).join(',')})"></span>${L.label} <span class="k">${fmtN(L.items.length)}</span>`;
+    lab.querySelector('input').addEventListener('change', e => { galaxy.setLayer(key, e.target.checked); if (st.map) L.points.visible = true; });
+    box.appendChild(lab);
+  }
+}
+
+// ---------- galaxy map (U): looking down on the disc from above ----------
+const GAL = galaxy ? galaxy.G.galactic.to_galactic : [[-0.0548755604162154, -0.8734370902348850, -0.4838350155487132], [0.4941094278755837, -0.4448296299600112, 0.7469822444972189], [-0.8676661490190047, -0.1980763734312015, 0.4559837761750669]];
+const XG = GAL[0], YG = GAL[1], ZG = GAL[2];                       // galactic axes in the app's frame
+const GC = galaxy ? galaxy.G.blackholes[0].slice(1, 4) : XG.map(v => v * 26996);
+function toggleMap() {
+  if (st.map) { st.map = null; cmb.mesh.visible = true; S.uniforms.uMap.value = 0; for (const [k, L] of Object.entries(galaxy ? galaxy.layers : {})) L.points.visible = L.on; return; }
+  st.map = { c: GC.map((v, i) => (v + ship.x[i]) / 2), H: 95000 };
+  cmb.mesh.visible = false; S.uniforms.uMap.value = 1;
+  if (galaxy) for (const L of Object.values(galaxy.layers)) L.points.visible = true;
+  closePick();
+}
+const mapEye = () => st.map.c.map((v, i) => v + ZG[i] * st.map.H);
+function mapPan(dx, dy) {
+  const k = st.map.H * camera.fov * Math.PI / 180 / innerHeight;
+  return [0, 1, 2].map(i => (dx * YG[i] + dy * XG[i]) * k);     // screen right is −YG, screen up is XG
+}
+const overlay = document.getElementById('overlay'), octx = overlay.getContext('2d');
+function project(p) {                                   // ly position -> screen px (map mode), or null
+  const e = mapEye(), v = new THREE.Vector3(p[0] - e[0], p[1] - e[1], p[2] - e[2]).applyMatrix4(camera.matrixWorldInverse);
+  if (v.z > 0) return null;
+  v.applyMatrix4(camera.projectionMatrix);
+  return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
+}
+const ARMS = { Per: 'Perseus arm', Sgr: 'Sagittarius–Carina arm', Sct: 'Scutum–Centaurus arm', Loc: 'Local arm', Out: 'Outer arm', Nor: 'Norma arm', '3kN': 'near 3-kpc arm', '3kF': 'far 3-kpc arm' };
+let armLabels = null;
+function outlined(text, x, y, col) {            // readable over the star cloud
+  octx.lineWidth = 3; octx.strokeStyle = 'rgba(0,0,0,0.85)'; octx.strokeText(text, x, y);
+  octx.fillStyle = col; octx.fillText(text, x, y);
+}
+function drawMap() {
+  overlay.width = innerWidth * devicePixelRatio; overlay.height = innerHeight * devicePixelRatio;
+  octx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  octx.clearRect(0, 0, innerWidth, innerHeight);
+  if (!st.map) return;
+  // rings round the galactic centre every 10,000 light-years
+  octx.strokeStyle = 'rgba(120,150,210,0.35)'; octx.fillStyle = 'rgba(150,170,220,0.7)'; octx.font = '11px Segoe UI'; octx.lineWidth = 1;
+  for (let R = 10000; R <= 60000; R += 10000) {
+    octx.beginPath(); let first = true, lab = null;
+    for (let a = 0; a <= 360; a += 3) {
+      const t = a * Math.PI / 180, p = GC.map((v, i) => v + (XG[i] * Math.cos(t) + YG[i] * Math.sin(t)) * R), s = project(p);
+      if (!s) { first = true; continue; }
+      if (first) octx.moveTo(s[0], s[1]); else octx.lineTo(s[0], s[1]);
+      first = false; if (a === 135) lab = s;
+    }
+    octx.stroke();
+    if (lab) octx.fillText(`${R / 1000},000 ly`, lab[0] + 3, lab[1]);
+  }
+  // spiral arms named where their masers are
+  if (galaxy && !armLabels) {
+    const acc = {};
+    for (const m of galaxy.G.masers) { const a = ARMS[m[4]]; if (!a) continue; (acc[a] ||= []).push(m.slice(1, 4)); }
+    armLabels = Object.entries(acc).filter(([, v]) => v.length >= 4).map(([a, v]) => [a, [0, 1, 2].map(i => v.reduce((s, p) => s + p[i], 0) / v.length)]);
+  }
+  octx.font = '12px Segoe UI';
+  for (const [a, p] of armLabels || []) { const s = project(p); if (s) outlined(a, s[0] + 6, s[1], 'rgba(255,150,225,0.95)'); }
+  const mark = (p, text, col) => { const s = project(p); if (!s) return; octx.fillStyle = col; octx.beginPath(); octx.arc(s[0], s[1], 4, 0, 7); octx.fill(); octx.font = '13px Segoe UI'; outlined(text, s[0] + 8, s[1] + 4, col); };
+  mark(GC, 'Galactic centre · Sagittarius A*', '#ffffff');
+  mark([0, 0, 0], 'Sun', '#ffe7a8');
+  if (Math.hypot(...ship.x) > 30) mark(ship.x, 'Your ship', '#8dffb0');
+  octx.fillStyle = 'rgba(200,210,235,0.8)'; octx.font = '12px Segoe UI';
+  octx.fillText('Galaxy map · everything shown has been measured · drag to pan, wheel to zoom, U or Esc to go back', 14, innerHeight - 92);
+}
+
 // ---------- loop ----------
 let last = performance.now();
 function frame(now) {
@@ -927,8 +1056,10 @@ function frame(now) {
   const prevX = [...ship.x];
   simulate(dtReal);
   collide(prevX);
-  const view = viewState();
-  const [hx, lx] = split(ship.x[0]), [hy, ly] = split(ship.x[1]), [hz, lz] = split(ship.x[2]);
+  const view = st.map ? { phi: 0, dir: [0, 0, 1] } : viewState();
+  const eye = st.map ? mapEye() : ship.x;
+  const [hx, lx] = split(eye[0]), [hy, ly] = split(eye[1]), [hz, lz] = split(eye[2]);
+  if (galaxy) galaxy.update(eye);
   S.uniforms.uCamHi.value.set(hx, hy, hz); S.uniforms.uCamLo.value.set(lx, ly, lz);
   // the eye adapts: when the shifted background glows, faint stars drop below what can be seen
   const pixSr = (camera.fov * Math.PI / 180 / (innerHeight * renderer.getPixelRatio())) ** 2;
@@ -937,7 +1068,8 @@ function frame(now) {
   const skyBase = mlim;          // what the sky would be without a bright star in view
   // stars close enough to show as discs; the eye adapts to the brightest disc in view
   const pixAng = camera.fov * Math.PI / 180 / innerHeight;
-  if (frameNo++ % 10 === 0) pickDiscs(pixAng);
+  if (frameNo++ % 10 === 0 && !st.map) pickDiscs(pixAng);
+  if (st.map) discList = [];
   const shown = discList.map(i => {
     const s = starOf(i); if (!s) return null;
     return { i, ...s, rel: s.pos.map((v, j) => v - ship.x[j]) };
@@ -957,12 +1089,19 @@ function frame(now) {
   if (!st.realGlare && dazzle) mlim = Math.max(mlim, skyBase - 1.5);
   discs.shared.uVdir.value.set(...view.dir); discs.shared.uPhi.value = view.phi; discs.shared.uMlim.value = discMlim; discs.shared.uPixSr.value = pixSr;
   st.tPeak = tPeak; st.mlimEff = mlim; st.adapted = mlim < st.mlim - 0.05; st.dazzle = dazzle;
+  if (st.map) mlim = -0.5;           // the map shows stars more luminous than absolute magnitude ~0 (giants, hot stars)
   S.uniforms.uVdir.value.set(...view.dir); S.uniforms.uPhi.value = view.phi; S.uniforms.uMlim.value = mlim;
   Object.assign(cmb.uniforms.uPhi, { value: view.phi }); cmb.uniforms.uVdir.value.set(...view.dir);
   cmb.uniforms.uMlim.value = mlim; cmb.uniforms.uPixSr.value = pixSr;
   SHARED.uVdir.value.set(...view.dir); SHARED.uPhi.value = view.phi;
-  const { frozen } = solar.update(utNow(ship), ship.x);
-  if (gaia) { if (frameNo % 15 === 0) gaia.update(ship.x, st.mlimEff ?? st.mlim); gaia.tick(dtReal); }
+  const { frozen } = solar.update(utNow(ship), eye);
+  if (gaia) { if (frameNo % 15 === 0) gaia.update(eye, st.mlimEff ?? st.mlim, !!st.map); gaia.tick(dtReal); }
+  // in the map, overlapping star dots show the brightest of them rather than their sum, so the crowded
+  // neighbourhood of the Sun reads as dense rather than burned out
+  for (const m of [S.points.material, ...(gaia ? [...gaia.loaded.values()].map(l => l.points.material) : [])]) {
+    const want = st.map ? THREE.CustomBlending : THREE.AdditiveBlending;
+    if (m.blending !== want) { m.blending = want; m.blendEquation = THREE.MaxEquation; m.needsUpdate = true; }
+  }
   if (S.uniforms.uFade.value < 1) S.uniforms.uFade.value = Math.min(1, S.uniforms.uFade.value + dtReal / 1.0);   // the sky fades in on load
   placeCamera();
   camera.updateMatrixWorld();
@@ -970,7 +1109,7 @@ function frame(now) {
   { const ty = Math.tan(camera.fov * Math.PI / 360); cmb.uniforms.uTan.value.set(ty * camera.aspect, ty); } cmb.uniforms.uCamWorld.value.copy(camera.matrixWorld);
   renderer.clear();
   renderer.render(scene, camera);
-  if (st.cam === 'chase') {
+  if (st.cam === 'chase' && !st.map) {
     craft.update(dtReal, { power: st.firing > 0 ? (0.35 + 0.65 * st.thrustI / 3) * (0.4 + 0.6 * st.firing) : 0,
       retro: st.firing < 0 ? 0.45 + 0.55 * st.thrustI / 3 : 0, strafe: st.strafe,
       turn: { yaw: clamp1(st.turnIn.yaw), pitch: clamp1(st.turnIn.pitch), roll: clamp1(st.turnIn.roll) } });
@@ -979,13 +1118,13 @@ function frame(now) {
     renderer.render(shipScene, shipCam);
   }
   st.turnIn = { yaw: 0, pitch: 0, roll: 0 };
-  drawLabels(view);
-  drawTarget(view);
+  if (st.map) { for (const el of pool) el.style.display = 'none'; tmark.style.display = 'none'; } else { drawLabels(view); drawTarget(view); }
+  drawMap();
   drawHud(now, frozen);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { gaia, starOf, pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { galaxy, toggleMap, gaia, starOf, pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');

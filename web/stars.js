@@ -35,7 +35,7 @@ attribute float absmag;
 attribute float teff;
 attribute float radius;                 // light-years
 uniform vec3 uCamHi, uCamLo;
-uniform float uMlim, uPx, uPixAng, uFade;
+uniform float uMlim, uPx, uPixAng, uFade, uMap;
 uniform sampler2D uTab;
 ${ABERRATE_GLSL}
 varying vec3 vCol;
@@ -57,6 +57,7 @@ void main() {
   float m = absmag + 5.0 * log(dpc) / log(10.0) - 5.0;
   vec4 t0 = tab(teff), t1 = tab(teff * D);
   m += -2.5 * (t1.a - t0.a - 2.0 * log(D) / log(10.0));
+  if (uMap > 0.5) m = absmag;                             // galaxy map: show stars by how luminous they are
   float I = pow(10.0, -0.4 * (m - uMlim));             // 1 = just at the visibility limit
   vCol = t1.rgb;
   // once the star is big enough to be drawn as a sphere (stardisc.js), drop the point and keep only a soft glow
@@ -67,6 +68,10 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(seen * ${WORLD.toExponential()}, 1.0);
   // stars well below the visibility limit aren't drawn at all (a clean dark sky, not a field of specks)
   vSize = I < 0.25 ? 0.0 : 5.0 + 40.0 * vGlow + 60.0 * vGlow * vGlow + 140.0 * disc * vGlow; // px
+  if (uMap > 0.5) {                                     // galaxy map: small, even dots, so millions of stars read as a map
+    vSize = I < 0.25 ? 0.0 : 1.6 + 1.2 * clamp(log(I) / log(10.0), 0.0, 2.0);
+    vI = 0.7 * min(I, 1.0) * uFade; vGlow = 0.0; vHalo = 0.0;      // drawn with max blending in the map (see main.js)
+  }
   gl_PointSize = vSize * uPx;
   #include <logdepthbuf_vertex>
 }`;
@@ -115,7 +120,7 @@ export async function loadStars(url, tableTex, radius) {
   const uniforms = {
     uCamHi: { value: new THREE.Vector3() }, uCamLo: { value: new THREE.Vector3() },
     uVdir: { value: new THREE.Vector3(0, 0, 1) }, uPhi: { value: 0 },
-    uMlim: { value: 7 }, uPx: { value: window.devicePixelRatio || 1 }, uTab: { value: tableTex }, uPixAng: { value: 1e-3 }, uFade: { value: 1 },
+    uMlim: { value: 7 }, uPx: { value: window.devicePixelRatio || 1 }, uTab: { value: tableTex }, uPixAng: { value: 1e-3 }, uFade: { value: 1 }, uMap: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms,
     blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });

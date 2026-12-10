@@ -48,11 +48,12 @@ Browser + three.js (WebGL), like the Earth project; a Windows desktop wrapper la
 1. **Flight core** (done) — real Solar System; ~108,000 HYG stars in 3D; realistic mode with both clocks and fast-forward; light-speed mode; the relativistic view and the shifted Big Bang afterglow; stars as spheres up close (measured sizes), the Sun with the day's SDO image; a 3D ship with chase and cockpit cameras; targets, autopilot matching a moving body's velocity, surface stops.
 2. **Navigation and flight** (done) — search for any object (stars by name, Bayer/Flamsteed designation, HIP or HD number; planets, moons, the Sun) that points you to it and can fly you there; arrival times on both clocks; better ship handling: rotation with inertia and RCS damping, a throttle you can set and leave, sideways RCS thrust for fine positioning, "match velocity" with the target; gamepad support; a cleaner HUD.
 3. **A better 3D world** (done: maps, 20 moons, rings, clouds, city lights, flattening, atmospheres, fast rotators; open: a full-resolution MESSENGER map of Mercury, binary companions) — real global maps for Mercury, Venus (radar), Mars, Jupiter, Saturn and its rings, Pluto; the major moons (the Galilean moons, Titan and others) from spacecraft maps; Earth's clouds and city lights; atmospheres seen from space; measured shapes of fast-spinning stars (Vega, Altair, Regulus); binary companions where catalogued.
-4. **Gaia at scale** — website part done: the ~3 million Gaia DR3 stars brighter than G = 12, streamed by octree (brightest first). Still to do: the full catalogue for the desktop app, dust correction of colours and brightness, position uncertainty.
-5. **The whole galaxy** — spiral-arm tracers, clusters, pulsars, black holes, the galactic centre with its orbiting stars, the Magellanic Clouds, 3D dust, a galaxy map.
+4. **Gaia at scale** (done) — the ~3 million Gaia DR3 stars brighter than G = 12, streamed by octree (brightest first), fading in as regions load. Dust correction comes with the 3D dust map in phase 5; the full catalogue is phase 9.
+5. **The whole galaxy** (in progress: clusters, Cepheids, masers, pulsars, black holes, galaxy map done) — spiral-arm tracers, clusters, pulsars, black holes, the galactic centre with its orbiting stars, the Magellanic Clouds, 3D dust, a galaxy map.
 6. **Time** — stars moving over time from their measured velocities; light-travel-time view.
 7. **Images in 3D** — Roman and other telescope images at their real places.
-8. **Release** — website, desktop app with the full data, v1.0.
+8. **Release** — website, desktop app, v1.0.
+9. **The full Gaia catalogue** (extra, after release) — all ~1.47 billion Gaia DR3 stars with distances (~15–25 GB) as a download for the desktop app, streamed the same way; position uncertainty shown.
 
 Ideas raised along the way go into the phase they fit, or a new one.
 

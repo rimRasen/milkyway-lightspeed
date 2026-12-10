@@ -24,6 +24,7 @@
   .lb { pointer-events: auto; cursor: pointer; }
   .lb:hover { color: #fff; text-decoration: underline; }
   .lb.pl { color: #ffe3a8; }
+  .lb.bh { color: #fff; font-weight: 600; } .lb.cl { color: #9fc4ff; }
   #tmark { position: fixed; pointer-events: none; z-index: 2; }
   #tmark .box { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; border: 1.5px solid #7fd4ff;
     clip-path: polygon(0 0, 35% 0, 35% 2px, 2px 2px, 2px 35%, 0 35%, 0 65%, 2px 65%, 2px calc(100% - 2px), 35% calc(100% - 2px), 35% 100%, 65% 100%, 65% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 65%, 100% 65%, 100% 35%, calc(100% - 2px) 35%, calc(100% - 2px) 2px, 65% 2px, 65% 0, 100% 0, 100% 100%, 0 100%); }
@@ -34,6 +35,9 @@
   #tmark .ap { color: #8dffb0; }
   #mode .msg { color: #8dffb0; margin-top: 2px; }
   #hud .ok { color: #8dffb0; }
+  #layers { position: fixed; right: 10px; top: 70px; background: rgba(8, 12, 24, .9); border: 1px solid #2a3552; border-radius: 8px; padding: 8px 12px; display: none; z-index: 4; }
+  #layers.open { display: block; } #layers label { display: block; cursor: pointer; margin-top: 4px; } #layers .k { color: #8d9bb8; font-size: 12px; }
+  #layers .sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 6px 0 4px; }
   #pick { position: fixed; z-index: 6; background: rgba(8, 12, 24, .94); border: 1px solid #2f4a7a; border-radius: 8px; padding: 8px 10px; max-width: 320px; }
   #pick .nm { color: #fff; font-size: 14px; font-weight: 600; } #pick .ab, #pick .ds { color: #9fb2dc; font-size: 12px; margin-top: 2px; }
   #pick .bt { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -68,7 +72,9 @@
 </head>
 <body>
 <div id="loading">Loading 108,404 real stars…</div>
+<canvas id="overlay" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none"></canvas>
 <div id="labels"></div>
+<div id="layers"><b>Layers</b> <span class="k">(I)</span><div class="ls"></div><div class="k" style="margin-top:6px">U: galaxy map</div></div>
 <div id="search"><input id="q" placeholder="Search stars, planets, HIP or HD numbers…  ( / )" autocomplete="off" spellcheck="false"><ul id="qr"></ul></div>
 <div id="pick" style="display:none"><div class="nm"></div><div class="ab"></div><div class="ds"></div>
   <div class="bt"><button data-a="point">Point ship at it</button><button data-a="go">Fly there</button><button data-a="match">Match speed</button><button data-a="target">Just target</button></div></div>
@@ -90,6 +96,7 @@
     <tr><td>G · M · Esc</td><td>autopilot there · match its speed · clear target</td></tr>
     <tr><td>Right-drag</td><td>look around the ship · wheel: distance · O reset · C cockpit</td></tr>
     <tr><td>, / .</td><td>fast-forward slower / faster · Space pause</td></tr>
+    <tr><td>U · I</td><td>galaxy map · layers: clusters, Cepheids, star-forming regions, pulsars, black holes</td></tr>
     <tr><td>L · V · K</td><td>light-speed mode (impossible) · view effects · real glare near bright stars</td></tr>
     <tr><td>B · H</td><td>brake · start over near Earth</td></tr>
     <tr><td>Gamepad</td><td>sticks steer and slide · triggers faster / slower · bumpers roll · A go · B stop · X target · Y camera</td></tr>

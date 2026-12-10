@@ -43,10 +43,11 @@ export async function makeGaia(scene, shared) {
    * Decide which nodes are needed from ship position x (ly) and the current star limit, load / drop them, and
    * set their camera uniforms. A region is needed only if its brightest star could be seen from here.
    */
-  function update(x, mlim = 6) {
+  function update(x, mlim = 6, map = false) {
     lastUse++;
     const want = [];
     const visible = n => {
+      if (map) return n.h >= 5000;                          // the galaxy map: the most luminous stars everywhere
       const d = boxDist(n, x);
       if (d < NEAR) return true;
       return n.mbright + 5 * Math.log10(d / 3.261563777) - 5 < mlim + MARGIN;

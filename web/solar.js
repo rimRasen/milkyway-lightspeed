@@ -221,8 +221,20 @@ export function makeSolar(scene, loader, worlds = {}) {
     return m;
   };
   /** Place everything for Earth time ut (days since J2000), relative to ship position `cam` (ly). */
+  // Positions and orientations are worth recomputing only when the date has moved on enough to show: every
+  // frame near the Sun, once per simulated day further out, and never again once past the 4,000-year limit
+  // (Pluto's position comes from a numerical integration, which is slow).
+  let cacheKey = null;
   function update(ut, cam) {
     const yrs = ut / 365.25, time = timeOf(ut);
+    const cut = Math.max(-VALID_YEARS, Math.min(VALID_YEARS, yrs)) * 365.25;
+    const key = Math.hypot(...cam) > 0.05 ? Math.round(cut) : cut;
+    if (key !== cacheKey) { cacheKey = key; orient(ut, time); }
+    place_all(cam);
+    sun.position.set(-cam[0] * WORLD, -cam[1] * WORLD, -cam[2] * WORLD);
+    return { frozen: Math.abs(yrs) > VALID_YEARS };
+  }
+  function orient(ut, time) {
     for (const b of bodies) b.pos = posAt(b.name, ut);
     for (const b of bodies) {
       let rot;
@@ -239,6 +251,12 @@ export function makeSolar(scene, loader, worlds = {}) {
         rot = rotz((ax.ra * 15 + 90) * D2R).multiply(rotx((90 - ax.dec) * D2R)).multiply(rotz(ax.spin * D2R)).multiply(LOCAL_TO_BODY);
         b.pole = new THREE.Vector3(0, 0, 1).applyMatrix4(rotz((ax.ra * 15 + 90) * D2R).multiply(rotx((90 - ax.dec) * D2R)));
       }
+      b.rot = rot;
+    }
+  }
+  function place_all(cam) {
+    for (const b of bodies) {
+      const rot = b.rot;
       b.mesh.matrix.copy(place(b, rot, cam)); b.mesh.matrixWorldNeedsUpdate = true;
       if (b.name === 'Earth' && clouds) { clouds.matrix.copy(place(b, rot, cam, 1.006)); clouds.matrixWorldNeedsUpdate = true; }
       const at = atmos.find(a => a.name === b.name);
@@ -259,8 +277,6 @@ export function makeSolar(scene, loader, worlds = {}) {
       u.uPlanet.value.set((s.pos[0] - cam[0]) * WORLD, (s.pos[1] - cam[1]) * WORLD, (s.pos[2] - cam[2]) * WORLD);
       u.uSun.value.set(-cam[0] * WORLD, -cam[1] * WORLD, -cam[2] * WORLD); u.uNormal.value.copy(z);
     }
-    sun.position.set(-cam[0] * WORLD, -cam[1] * WORLD, -cam[2] * WORLD);
-    return { frozen: Math.abs(yrs) > VALID_YEARS };
   }
   /** Earth's night side needs the Sun's direction in view space each frame. */
   function setView(camera) {
