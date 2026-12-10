@@ -138,6 +138,11 @@ def main(raw, web):
         ['Cygnus X-1', *eq(hms('19 58 21.6758'), hms('+35 12 05.775', False), 2220), 21.2, 'Miller-Jones et al. 2021'],
     ]
     G['source']['blackholes'] = 'see each entry'
+    # the S-stars orbiting Sagittarius A* (orbital elements from Gillessen et al. 2017)
+    sp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'sstars.json')   # extracted from the paper's table
+    if os.path.exists(sp):
+        ss = json.load(open(sp))
+        G['sstars'] = ss['stars']; G['source']['sstars'] = ss['source']
     G['galactic'] = {'centre_pc': 8277, 'to_galactic': A, 'sun_height_pc': 20.8,
                      'note': 'Sun-centre distance GRAVITY 2022; height of the Sun above the plane Bennett & Bovy 2019'}
     out = os.path.join(web, 'data', 'galaxy.json')

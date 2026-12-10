@@ -5,6 +5,7 @@ import * as P from './physics.js';
 import { loadStars, makeTableTexture } from './stars.js';
 import { makeGaia } from './gaia.js';
 import { makeGalaxy, LAYERS } from './galaxy.js';
+import { makeSStars } from './sstars.js';
 import { makeSolar, SHARED, VALID_YEARS } from './solar.js';
 import { table, makeLogY } from './light.js';
 import { makeCMB, peakT, SUN_T, SUN_MAG, SUN_SR } from './cmb.js';
@@ -55,6 +56,8 @@ S.uniforms.uFade.value = 0;
 const gaia = await makeGaia(scene, S.uniforms);
 // clusters, Cepheids, masers, pulsars, black holes (null if the data hasn't been built)
 const galaxy = await makeGalaxy(scene, S.uniforms);
+// the stars orbiting Sagittarius A*
+const sstars = galaxy ? makeSStars(scene, S.uniforms, galaxy.G.sstars, galaxy.G.blackholes[0].slice(1, 4)) : null;
 const cmb = makeCMB(tableTex, logY(SUN_T));
 scene.add(cmb.mesh);
 const loader = new THREE.TextureLoader();
@@ -783,6 +786,10 @@ function drawLabels(view) {
     const nm = names.get(i);
     n = label(n, nm.name || nm.des, s[0], s[1], 'st', { kind: 'star', i });
   }
+  if (sstars && sstars.near) sstars.stars.forEach((x, k) => {       // the S-stars by name, near the galactic centre
+    const p = sstars.posOf(k); if (!p) return;
+    const s = screenOf(p.map((v, i) => v - ship.x[i]), view); if (s) n = label(n, x.name, s[0], s[1], 'st');
+  });
   if (galaxy) {
     const pixAng = camera.fov * Math.PI / 180 / innerHeight;
     const L = galaxy.layers;
@@ -848,6 +855,10 @@ function nearestStar() {
     const dx = S.hi[i * 3] + S.lo[i * 3] - x[0], dy = S.hi[i * 3 + 1] + S.lo[i * 3 + 1] - x[1], dz = S.hi[i * 3 + 2] + S.lo[i * 3 + 2] - x[2];
     const d = dx * dx + dy * dy + dz * dz;
     if (d < best) { best = d; bi = i; }
+  }
+  if (sstars && sstars.near) {
+    let sk = -1; sstars.stars.forEach((_, k) => { const p = sstars.posOf(k); if (!p) return; const d = (p[0] - x[0]) ** 2 + (p[1] - x[1]) ** 2 + (p[2] - x[2]) ** 2; if (d < best) { best = d; sk = k; } });
+    if (sk >= 0) return `${sstars.stars[sk].name}, orbiting Sagittarius A*, ${fmtDist(Math.sqrt(best))} (Gillessen et al. 2017)`;
   }
   let gkey = null;
   if (gaia) gaia.forEachNear(x, Math.sqrt(best), (key, sx, sy, sz) => {
@@ -1060,6 +1071,7 @@ function frame(now) {
   const eye = st.map ? mapEye() : ship.x;
   const [hx, lx] = split(eye[0]), [hy, ly] = split(eye[1]), [hz, lz] = split(eye[2]);
   if (galaxy) galaxy.update(eye);
+  if (sstars) sstars.update(2000 + (utNow(ship) - 0.5) / 365.25 + 0.0013, eye);
   S.uniforms.uCamHi.value.set(hx, hy, hz); S.uniforms.uCamLo.value.set(lx, ly, lz);
   // the eye adapts: when the shifted background glows, faint stars drop below what can be seen
   const pixSr = (camera.fov * Math.PI / 180 / (innerHeight * renderer.getPixelRatio())) ** 2;
@@ -1126,5 +1138,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { galaxy, toggleMap, gaia, starOf, pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { sstars, galaxy, toggleMap, gaia, starOf, pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');
