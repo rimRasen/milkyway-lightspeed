@@ -390,6 +390,8 @@ function simulate(dtReal) {
   }
   if (st.fa && !ship.light) {                        // in assist, W / S set the speed
     st.throttle = Math.max(0, Math.min(1, st.throttle + (inp.main - inp.reverse) * 0.1 * dtReal));   // W / S, or the triggers: ×10 in speed per second held
+    // let go of W and the ship coasts on, slowly losing speed: the set speed drifts down (×0.83 a second)
+    if (!inp.main && !k.has('shift')) st.throttle = Math.max(0, st.throttle - 0.008 * dtReal);
     inp.main = 0; inp.reverse = 0;
   }
   // throttle: Shift up, Ctrl down, X cut, Z full; it stays where you leave it
