@@ -38,3 +38,8 @@ python -I (Join-Path $root 'tools\build_galaxy.py') (Join-Path $raw 'galaxy') (J
 # Gaia DR3 stars brighter than G = 12 (about 3 million; the download takes about an hour)
 python -I (Join-Path $root 'tools\fetch_gaia.py') (Join-Path $raw 'gaia\slices') --workers 6
 python -I (Join-Path $root 'tools\build_gaia.py') (Join-Path $raw 'gaia\slices') (Join-Path $raw 'hyg.csv') (Join-Path $root 'web')
+# the stars of the Large and Small Magellanic Clouds (about 550,000; each query takes 10-60 minutes on GAVO)
+$mc = Join-Path $raw 'mc'; New-Item -ItemType Directory -Force $mc | Out-Null
+python -I (Join-Path $root 'tools\tap_async.py') (Join-Path $root 'tools\data\lmc.adql') (Join-Path $mc 'lmc.csv')
+python -I (Join-Path $root 'tools\tap_async.py') (Join-Path $root 'tools\data\smc.adql') (Join-Path $mc 'smc.csv')
+python -I (Join-Path $root 'tools\build_mc.py') $mc (Join-Path $root 'web')

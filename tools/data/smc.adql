@@ -1,0 +1,4 @@
+SELECT source_id, ra, dec, phot_g_mean_mag, phot_bp_mean_mag, phot_rp_mean_mag FROM gaia.dr3lite
+WHERE 1=CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 12.80, -73.15, 6))
+AND phot_g_mean_mag < 17 AND parallax < 5*parallax_error + 0.1
+AND (pmra-0.70)*(pmra-0.70) + (pmdec+1.22)*(pmdec+1.22) < 1.0

@@ -12,6 +12,7 @@ TABLES = {
     'clusters.tsv': ('J/A+A/673/A114/clusters', 'Name,ID,Type,N,RA_ICRS,DE_ICRS,r50,Plx,dist50,X,Y,Z'),     # Hunt & Reffert 2023
     'cepheids.tsv': ('J/other/Sci/365.478/tables1', 'Name,GLON,GLAT,Dist,e_Dist,Age,Per,Mode'),              # Skowron et al. 2019
     'masers.tsv': ('J/ApJ/885/131/table1', 'Name,RAJ2000,DEJ2000,plx,e_plx,Arm'),                         # Reid et al. 2019
+    'hii.tsv': ('J/ApJS/212/1/wisecat', 'WISE,Cl,GLON,GLAT,Rad,HIIName,Dist,e_Dist,Meth'),                 # Anderson et al. 2014
 }
 
 

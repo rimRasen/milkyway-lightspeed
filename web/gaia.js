@@ -57,6 +57,8 @@ export async function makeGaia(scene, shared) {
       for (const k of n.kids) { const c = nodes.get(k); if (visible(c)) visit(c); }
     };
     visit(nodes.get('r'));
+    // other trees (the Magellanic Clouds) only when their brightest stars could be seen from here
+    for (const id of index.roots || []) { if (id === 'r') continue; const n = nodes.get(id); if (n && visible(n)) visit(n); }
     want.sort((a, b) => boxDist(a, x) - boxDist(b, x));        // nearest regions first
     let started = 0;
     for (const n of want) {

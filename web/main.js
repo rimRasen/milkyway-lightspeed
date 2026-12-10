@@ -77,7 +77,9 @@ const searchIndex = buildIndex({ names: meta.names, ids, count: S.n,
     ...galaxy.layers.blackholes.items.map((it, i) => ({ label: it[0], sub: 'black hole', target: { kind: 'gobj', layer: 'blackholes', i } })),
     ...galaxy.layers.clusters.items.map((it, i) => ({ label: it[7] || String(it[0]).replace(/_/g, ' '), keys: it[7] ? [String(it[0]).replace(/_/g, ' ').toLowerCase()] : [], sub: `${it[6] === 'g' ? 'globular' : it[6] === 'm' ? 'moving group' : 'open'} cluster · ${Number(it[5]).toLocaleString()} stars`, target: { kind: 'gobj', layer: 'clusters', i } })),
     ...galaxy.layers.pulsars.items.map((it, i) => ({ label: 'PSR ' + it[0], sub: 'pulsar', target: { kind: 'gobj', layer: 'pulsars', i } })),
+    ...(galaxy.layers.galaxies ? galaxy.layers.galaxies.items.map((it, i) => ({ label: it[0], keys: [it[0] === 'Large Magellanic Cloud' ? 'lmc' : 'smc'], sub: 'galaxy orbiting the Milky Way', target: { kind: 'gobj', layer: 'galaxies', i } })) : []),
     ...galaxy.layers.masers.items.map((it, i) => ({ label: it[0], sub: 'star-forming region (maser)', target: { kind: 'gobj', layer: 'masers', i } })),
+    ...(galaxy.layers.hii ? galaxy.layers.hii.items.map((it, i) => ({ label: it[0].split(';').pop().trim(), keys: [it[0].toLowerCase()], sub: 'star-forming region (H II)', target: { kind: 'gobj', layer: 'hii', i } })) : []),
   ] : [],
   mag: i => S.absmag[i] + 5 * Math.log10(Math.max(Math.hypot(S.hi[i * 3] + S.lo[i * 3], S.hi[i * 3 + 1] + S.lo[i * 3 + 1], S.hi[i * 3 + 2] + S.lo[i * 3 + 2]) / P.PC_LY, 1e-9)) - 5 });
 const qInput = document.getElementById('q'), qList = document.getElementById('qr');
@@ -564,6 +566,8 @@ function targetInfo(t) {
       const rs = 2953 * it[4] / P.LY_M;                                    // event horizon (Schwarzschild radius)
       return { name: nm, pos, r: rs, stop: Math.max(rs * 1000, 20 * P.AU_LY), gobj: t };
     }
+    if (t.layer === 'galaxies') return { name: nm, pos, r: 0, stop: it[4] * 1.6, gobj: t };
+    if (t.layer === 'hii') return { name: nm.split(';').pop().trim(), pos, r: 0, stop: Math.max(it[4] * 2.5, 1), gobj: t };
     const r = t.layer === 'clusters' ? it[4] : t.layer === 'pulsars' ? 10000 / P.LY_M : t.layer === 'masers' ? 0 : 50 * 7.3535e-8;
     const stop = t.layer === 'clusters' ? Math.max(it[4] * 2.5, 1) : t.layer === 'masers' ? 2 : t.layer === 'pulsars' ? P.AU_LY : 30 * P.AU_LY;
     return { name: nm, pos, r: t.layer === 'clusters' ? 0 : r, stop, gobj: t };
@@ -818,12 +822,17 @@ function openPick(t, x, y) {
       clusters: () => `${it[6] === 'g' ? 'globular cluster' : it[6] === 'm' ? 'moving group' : 'open cluster'} · ${fmtN(it[5])} member stars measured by Gaia · half of them within ${fmtN(it[4], 1)} ly of the centre (Hunt & Reffert 2023)`,
       cepheids: () => `Cepheid variable star: brightens and dims every ${fmtN(it[4], 2)} days · about ${fmtN(it[5])} million years old · distance ±${fmtN(it[6] * 3.26)} ly (Skowron et al. 2019)`,
       masers: () => `high-mass star-forming region with water or methanol masers · ${ARMS[it[4]] || 'arm: ' + it[4]} · distance from its VLBI parallax ±${Math.round(it[5] * 100)}% (Reid et al. 2019)`,
+      hii: () => `H II region: hydrogen gas lit up by newborn massive stars · ${fmtN(it[4], 1)} ly across its glowing bubble (radius) · distance ${it[6] === 'Parallax' ? 'from a parallax' : 'from its gas velocity'}${it[5] ? ` ±${Math.round(it[5] * 100)}%` : ''} (WISE catalogue, Anderson et al. 2014)`,
+      galaxies: () => `a small galaxy orbiting the Milky Way, seen by Gaia as hundreds of thousands of stars · ${it[5]}`,
       pulsars: () => `pulsar: a spinning neutron star, about 20 km across${it[4] ? ` · one turn every ${it[4] < 0.1 ? fmtN(it[4] * 1000, 2) + ' ms' : fmtN(it[4], 3) + ' s'}` : ''} · distance from ${it[5]} (ATNF catalogue)`,
       blackholes: () => `black hole · ${it[4] > 1e5 ? (it[4] / 1e6).toFixed(2) + ' million' : fmtN(it[4], 1)} times the Sun's mass · event horizon ${fmtN(2.953 * it[4], 0)} km across the radius · ${it[5]}`,
     }[t.layer]();
   } else if (t.kind === 'gaia') {
     const s = gaia.star(t.key), rs = s.r / 7.3535e-8;
-    about = `${rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (from brightness and temperature)` : 'size not reliably known'} · ${fmtN(Math.round(s.teff / 10) * 10)} K · ${fmtDist(Math.hypot(...s.pos))} from the Sun (Gaia DR3; colour not yet corrected for dust)`;
+    const mc = t.key.split(':')[1].startsWith('m');
+    const cloud = mc && Math.hypot(...s.pos) < 180000 ? 'Large Magellanic Cloud, a galaxy orbiting the Milky Way: placed at the cloud\u2019s measured distance on its tilted disc (Pietrzyński et al. 2019; van der Marel & Cioni 2001)'
+      : mc ? 'Small Magellanic Cloud, a galaxy orbiting the Milky Way: placed at the cloud\u2019s measured distance (Graczyk et al. 2020)' : '';
+    about = `${rs > 0 ? `${fmtN(rs, rs < 10 ? 2 : 0)}× the Sun's radius (from brightness and temperature)` : 'size not reliably known'} · ${fmtN(Math.round(s.teff / 10) * 10)} K · ${fmtDist(Math.hypot(...s.pos))} from the Sun${cloud ? ` · in the ${cloud}` : ''} (Gaia DR3; colour not yet corrected for dust)`;
   } else if (T.body) {
     const toSun = T.pos.map(v => -v), toShip = rel.map(v => -v);
     const c = (toSun[0] * toShip[0] + toSun[1] * toShip[1] + toSun[2] * toShip[2]) / (Math.hypot(...toSun) * Math.hypot(...toShip));
@@ -926,6 +935,7 @@ function drawLabels(view) {
   if (galaxy) {
     const pixAng = camera.fov * Math.PI / 180 / innerHeight;
     const L = galaxy.layers;
+    if (L.galaxies && L.galaxies.on) L.galaxies.items.forEach((it, i) => { const s = screenOf([it[1] - ship.x[0], it[2] - ship.x[1], it[3] - ship.x[2]], view); if (s) n = label(n, it[0], s[0] + 6, s[1], 'bh', { kind: 'gobj', layer: 'galaxies', i }); });
     if (L.blackholes.on) L.blackholes.items.forEach((it, i) => { const s = screenOf([it[1] - ship.x[0], it[2] - ship.x[1], it[3] - ship.x[2]], view); if (s) n = label(n, it[0], s[0] + 6, s[1], 'bh', { kind: 'gobj', layer: 'blackholes', i }); });
     if (L.clusters.on) {
       const big = [];
@@ -1031,6 +1041,7 @@ function drawHud(now, frozen) {
     ${st.mode === 'game' && !ship.light ? row('Flight', `game mode <span class="k">· Y: change</span>`) + row('Travel', st.gameA > 0 ? `${fmtDist(st.gameA / P.YEAR_S)} a second${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : ''}` : 'stopped') :
       st.fa && !ship.light ? row('Flight assist', `set to ${fmtU(st.uSet)}${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : st.reachIn > 1 / P.YEAR_S ? ` <span class="k">· there in ${fmtDur(st.reachIn)}</span>` : ''}`) : row('Flight', 'pure physics <span class="k">· Y: change</span>')}
     ${row('Fast-forward', st.ap ? (w === 0 ? 'held while turning' : `×${fmtFactor(w)} (autopilot)`) : st.mode === 'game' && st.gameA > 1 ? `×${fmtFactor(w)} <span class="k">(part of the travel speed)</span>` : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` · 1 s = ${fmtDur(w / P.YEAR_S)}${st.autoFF ? ' <span class="ok">(while changing speed)</span>' : limited ? ' <span class="k">(eased)</span>' : ''}`)}
+    ${st.cloudExp ? row('Exposure', `long <span class="k">· faint cloud stars · = / −</span>`) : ''}
     ${st.gamepad ? `<div class="k small">Gamepad: ${st.gamepad.replace(/\(.*\)/, '').slice(0, 40)}</div>` : ''}`;
   // where and when, plus anything worth knowing right now
   const notes = [
@@ -1039,7 +1050,8 @@ function drawHud(now, frozen) {
     st.tPeak > 700 ? `<div class="k">Sky ahead: the Big Bang afterglow, shifted to ${fmtN(Math.round(st.tPeak / 10) * 10)} K</div>` : '',
     st.dazzle ? `<div class="k">${st.realGlare ? `Dazzled by ${st.dazzle}: the rest of the sky is too faint to see (K: keep the sky visible)` : `Near ${st.dazzle}: sky slightly dimmed by its glare (K: real glare)`}</div>`
       : st.adapted ? '<div class="k">Eyes adapted to the glow: faint stars are washed out</div>' : '',
-    Math.hypot(...ship.x) > 150000 ? '<div class="warn">Outside the Milky Way: nothing out here is in the data yet. H to go home.</div>' : '',
+    Math.hypot(...ship.x) > 150000 && !(galaxy && galaxy.G.galaxies && galaxy.G.galaxies.some(gx => Math.hypot(...gx.slice(1, 4).map((v, i) => v - ship.x[i])) < gx[4] * 3))
+      ? '<div class="warn">Outside the Milky Way: nothing out here is in the data yet. H to go home.</div>' : '',
     frozen ? '<div class="warn">Planet positions are only computed within 4,000 years of 2000.</div>' : '',
   ].join('');
   hud2.innerHTML = `
@@ -1215,7 +1227,10 @@ function frame(now) {
   // the eye adapts: when the shifted background glows, faint stars drop below what can be seen
   const pixSr = (camera.fov * Math.PI / 180 / (innerHeight * renderer.getPixelRatio())) ** 2;
   const tPeak = peakT(view.phi), mPeak = SUN_MAG - 2.5 * (logY(tPeak) - logY(SUN_T)) - 2.5 * Math.log10(pixSr / SUN_SR);
-  let mlim = Math.min(st.mlim, mPeak + 1.19), dazzle = null;
+  // near a Magellanic Cloud its stars are all faint (magnitude 9+ even from inside it): expose longer, like a camera
+  const cloud = galaxy && galaxy.G.galaxies && !st.map ? galaxy.G.galaxies.find(gx => Math.hypot(...gx.slice(1, 4).map((v, i) => v - ship.x[i])) < gx[4] * 3) : null;
+  st.cloudExp = cloud ? cloud[0] : null;
+  let mlim = Math.min(st.mlim + (cloud ? 3 : 0), mPeak + 1.19), dazzle = null;
   const skyBase = mlim;          // what the sky would be without a bright star in view
   // stars close enough to show as discs; the eye adapts to the brightest disc in view
   const pixAng = camera.fov * Math.PI / 180 / innerHeight;

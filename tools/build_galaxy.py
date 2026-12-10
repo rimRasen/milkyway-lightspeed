@@ -126,6 +126,42 @@ def main(raw, web):
             continue
     G['masers'] = ms
     G['source']['masers'] = 'Reid et al. 2019, ApJ 885, 131 (VLBI maser parallaxes of high-mass star-forming regions)'
+    # H II regions (where massive stars are being born): the WISE catalogue, Anderson et al. 2014. Only the
+    # ones with a distance (kinematic or parallax); the radius is the measured angular radius of the infrared
+    # bubble at that distance. The same region can be listed once per velocity component, so keep the first.
+    hi, seen = [], set()
+    p = os.path.join(raw, 'hii.tsv')
+    if os.path.exists(p):
+        for r in tsv(p):
+            try:
+                d = float(r['Dist']) * 1000; rad_as = float(r['Rad'])
+            except (ValueError, KeyError):
+                continue
+            if r['WISE'] in seen:
+                continue
+            seen.add(r['WISE'])
+            nm = r['HIIName'].strip() or ('WISE ' + r['WISE'].strip())
+            rad = d * math.tan(math.radians(rad_as / 3600)) * PC_LY
+            e = float(r['e_Dist']) / float(r['Dist']) if r.get('e_Dist') else None
+            hi.append([nm, *gal(float(r['GLON']), float(r['GLAT']), d), round(rad, 2), round(e, 2) if e else None, r['Meth'].strip()])
+        # several WISE regions can share one H II name (big complexes like W49): add the WISE designation
+        from collections import Counter
+        cnt = Counter(h[0] for h in hi)
+        wid = {}
+        for r in tsv(p):
+            wid.setdefault(r['HIIName'].strip() or ('WISE ' + r['WISE'].strip()), []).append(r['WISE'].strip())
+        k = Counter()
+        for h in hi:
+            if cnt[h[0]] > 1:
+                ids = list(dict.fromkeys(wid[h[0]])); h[0] = f"{h[0]} ({ids[k[h[0]]] if k[h[0]] < len(ids) else k[h[0]] + 1})"; k[h[0].split(' (')[0]] += 1
+        G['hii'] = hi
+        G['source']['hii'] = 'Anderson et al. 2014, ApJS 212, 1 (the WISE catalogue of Galactic H II regions; distances kinematic or from parallaxes)'
+    # the Magellanic Clouds, as destinations: centre, measured distance, rough radius of the visible disc
+    G['galaxies'] = [
+        ['Large Magellanic Cloud', *eq(80.894, -69.756, 49590), 16000, 'distance 49.59 kpc from eclipsing binaries (Pietrzyński et al. 2019)'],
+        ['Small Magellanic Cloud', *eq(12.80, -73.15, 62440), 9000, 'distance 62.44 kpc from eclipsing binaries (Graczyk et al. 2020)'],
+    ]
+    G['source']['galaxies'] = 'Pietrzyński et al. 2019, Nature 567, 200; Graczyk et al. 2020, ApJ 904, 13'
     # pulsars: ATNF Pulsar Catalogue
     G['pulsars'] = pulsars(os.path.join(raw, 'psrcat_tar', 'psrcat.db'))
     G['source']['pulsars'] = 'ATNF Pulsar Catalogue (Manchester et al. 2005), v2.9'

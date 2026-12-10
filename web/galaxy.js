@@ -42,7 +42,9 @@ export const LAYERS = {
   clusters: { label: 'Star clusters', color: [0.55, 0.75, 1.0], minPx: 3, on: false },
   cepheids: { label: 'Cepheids (spiral-arm tracers)', color: [1.0, 0.85, 0.4], minPx: 2.5, on: false },
   masers: { label: 'Star-forming regions (masers)', color: [1.0, 0.45, 0.8], minPx: 4, on: false },
+  hii: { label: 'Star-forming regions (H II, WISE)', color: [1.0, 0.35, 0.35], minPx: 3, on: false },
   pulsars: { label: 'Pulsars', color: [0.4, 1.0, 0.95], minPx: 2.5, on: false },
+  galaxies: { label: 'Magellanic Clouds', color: [0.85, 0.85, 1.0], minPx: 8, on: true, ring: true },
   blackholes: { label: 'Black holes', color: [1.0, 1.0, 1.0], minPx: 14, on: true, ring: true },
 };
 const split = v => { const h = Math.fround(v); return [h, Math.fround(v - h)]; };
@@ -57,7 +59,7 @@ export async function makeGalaxy(scene, shared) {
     const n = items.length, hi = new Float32Array(n * 3), lo = new Float32Array(n * 3), rad = new Float32Array(n);
     items.forEach((it, i) => {
       for (let j = 0; j < 3; j++) { const [h, l] = split(it[1 + j]); hi[i * 3 + j] = h; lo[i * 3 + j] = l; }
-      rad[i] = key === 'clusters' ? it[4] : 0;
+      rad[i] = key === 'clusters' || key === 'hii' || key === 'galaxies' ? it[4] : 0;
     });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(hi, 3));
