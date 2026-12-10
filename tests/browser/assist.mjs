@@ -6,7 +6,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') logs.push('error: ' + m.text().slice(0, 300)); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`);
+  await page.goto(`${srv.url}?test=1&mode=assist`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   await wait(800);
   const st = () => page.evaluate(() => { const f = ls.forward(), u = ls.ship.u, l = Math.hypot(...u);

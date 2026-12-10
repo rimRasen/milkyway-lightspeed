@@ -7,7 +7,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text()); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1&${query || ''}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`${srv.url}?test=1&mode=assist&${query || ''}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
   await wait(+(ms || 3000));
   await page.screenshot({ path: out });

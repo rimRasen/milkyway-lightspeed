@@ -3,7 +3,7 @@ const srv = await serve(process.argv[2]), browser = await launch();
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`${srv.url}?test=1&mode=assist`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
   await wait(1500); await page.keyboard.press('u'); await wait(5000);
   const lit = () => page.evaluate(() => { const c = document.querySelector('canvas'), g = document.createElement('canvas'); g.width = 320; g.height = 180;

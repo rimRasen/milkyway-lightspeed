@@ -6,7 +6,7 @@ try {
   const page = await browser.newPage(); const logs = [];
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1&look=0.1305,0.9914,0&cam=cockpit`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`${srv.url}?test=1&mode=assist&look=0.1305,0.9914,0&cam=cockpit`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
   const t0 = Date.now();
   for (const t of [300, 900, 1800, 4000]) {

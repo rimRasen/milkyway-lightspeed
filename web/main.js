@@ -138,7 +138,8 @@ const st = {
   thrustI: 0, warpI: num('warp', 0), paused: false, fx: q.get('fx') !== '0', brake: false,
   keys: new Set(), mlim: num('mlim', 6), lightPhi: Math.atanh(0.99999),
   cam: q.get('cam') || 'chase', orbit: { yaw: 0, pitch: 0 }, dist: num('dist', 75), turnIn: { yaw: 0, pitch: 0, roll: 0 }, firing: 0,
-  av: { yaw: 0, pitch: 0, roll: 0 }, throttle: 0, strafe: { x: 0, y: 0 }, fa: q.get('fa') !== '0', uSet: 0,
+  av: { yaw: 0, pitch: 0, roll: 0 }, throttle: 0, strafe: { x: 0, y: 0 }, uSet: 0, gameL: -Infinity,
+  mode: ['game', 'assist', 'physics'].includes(q.get('mode')) ? q.get('mode') : q.get('fa') === '0' ? 'physics' : q.get('fa') === '1' ? 'assist' : 'game',
 };
 if (q.get('light') === '1') { ship.light = true; ship.ldir = forward(); }
 
@@ -202,8 +203,8 @@ addEventListener('keydown', e => {
   else if (k === 'v') st.fx = !st.fx;
   else if (k === 'c') { st.cam = st.cam === 'chase' ? 'cockpit' : 'chase'; st.orbit = { yaw: 0, pitch: 0 }; }
   else if (k === 'o') st.orbit = { yaw: 0, pitch: 0 };
-  else if (k === 'b') { cancelAuto(); if (st.fa) st.throttle = 0; else st.brake = !ship.light && Math.hypot(...ship.u) > 0; }
-  else if (k === 'y') { st.fa = !st.fa; st.brake = false; st.msg = { text: st.fa ? 'Flight assist on: the ship flies where it points' : 'Flight assist off: pure physics, turning does not change your course', until: performance.now() + 3000 }; }
+  else if (k === 'b') { cancelAuto(); stopShip(); }
+  else if (k === 'y') setMode({ game: 'assist', assist: 'physics', physics: 'game' }[st.mode]);
   else if (k === 't') targetNearestCentre();
   else if (k === 'g') engageAuto();
   else if (k === 'escape') { if (pickEl.style.display !== 'none') closePick(); else if (st.map) toggleMap(); else { cancelAuto(); st.target = null; } }
@@ -224,7 +225,7 @@ addEventListener('keydown', e => {
   else if (k === 'u') toggleMap();
   else if (k === 'i') document.getElementById('layers').classList.toggle('open');
   else if (k === 'k') { st.realGlare = !st.realGlare; st.msg = { text: st.realGlare ? 'Real glare: a bright star blacks out the sky, as it would for your eyes' : 'Sky kept visible near bright stars', until: performance.now() + 3000 }; }
-  else if (k === 'x') st.throttle = 0;
+  else if (k === 'x') { st.throttle = 0; st.gameL = -Infinity; }
   else if (k === 'z') st.throttle = 1;
   else if (k === 'm') engageAuto(true);
 });
@@ -234,6 +235,18 @@ addEventListener('blur', () => st.keys.clear());
 // ---------- simulation step ----------
 // ---------- inputs: keyboard and gamepad ----------
 const pad = { prev: [] };
+st.fa = st.mode !== 'physics';          // game and assisted flight both keep the nose on the target and brake for you
+const MODES = {
+  game: 'Game flight: the ship goes where it points · W speeds up, let go to coast, S slows down',
+  assist: 'Flight assist: real thrust at the selected g, steered for you so the ship flies where it points',
+  physics: 'Pure physics: turning does not change your course · W / S fire the engines',
+};
+function setMode(m) {
+  st.mode = m; st.fa = m !== 'physics'; st.brake = false; st.lock = null;
+  if (m === 'game') st.gameL = -Infinity; else st.throttle = 0;
+  st.msg = { text: MODES[m] + ' (Y: change)', until: performance.now() + 3500 };
+}
+const stopShip = () => { if (st.mode === 'game') st.gameL = -Infinity; else if (st.fa) st.throttle = 0; else st.brake = !ship.light && Math.hypot(...ship.u) > 0; };
 function readInputs() {
   const k = st.keys;
   const inp = {
@@ -257,7 +270,7 @@ function readInputs() {
       return inp;
     }
     if (edge(0)) engageAuto();                   // A: autopilot to the target
-    if (edge(1)) { cancelAuto(); if (st.fa) st.throttle = 0; else st.brake = Math.hypot(...ship.u) > 0; }   // B: stop
+    if (edge(1)) { cancelAuto(); stopShip(); }   // B: stop
     if (edge(2)) targetNearestCentre();          // X: target what's in the middle
     if (edge(3)) st.cam = st.cam === 'chase' ? 'cockpit' : 'chase';     // Y: camera
     if (edge(12)) st.warpI = Math.min(WARP.length - 1, st.warpI + 1);   // d-pad up / down: fast-forward
@@ -289,14 +302,80 @@ function rotate(inp, dtReal) {
 // Arriving slowly: fast-forward eases off near a target so its approach plays out over several seconds.
 // The cap limits how fast the distance to it shrinks, i.e. how fast it grows on screen: quickly while it is
 // still a point of light (×20 a second), then gently once it shows a disc (about ×2 a second).
-function approachWarp(d, T, u) {
-  const ul = Math.hypot(...u);
-  if (!(ul > 0) || !(d > 0)) return Infinity;
+function approachK(d, T) {          // e-folds of distance per real second allowed at this distance
   const rEff = Math.max(T.r || 0, T.stop / 6);
   const px = rEff / d / (camera.fov * Math.PI / 180 / innerHeight);       // its apparent radius in pixels
   const f = THREE.MathUtils.clamp(Math.log(px / 0.3) / Math.log(10), 0, 1);
-  const k = Math.exp(Math.log(3) * (1 - f) + Math.log(0.7) * f);           // e-folds of distance per real second
-  return Math.max(1, k * d * P.YEAR_S / ul);
+  return Math.exp(Math.log(3) * (1 - f) + Math.log(0.7) * f);
+}
+function approachWarp(d, T, u) {
+  const ul = Math.hypot(...u);
+  if (!(ul > 0) || !(d > 0)) return Infinity;
+  return Math.max(1, approachK(d, T) * d * P.YEAR_S / ul);
+}
+
+// ---------- game flight (the default) ----------
+// The ship goes exactly where it points, at the speed you set: no thrust, no drift. Speed is set as how far
+// you travel each real second, from 300 m/s to 20,000 light-years. Up to ~70% of light speed that is the
+// ship's real speed in real time; beyond it the ship's speed creeps up towards c (so the relativistic view
+// stays readable) and the rest is fast-forward. Both clocks run honestly either way.
+const GAME = { min: -6, max: Math.log10(MAX_LY_PER_S * P.YEAR_S), up: 1, upFast: 3, coast: 0.08, down: 2.5 };
+const gameU = A => (A <= 1 ? A : 1 + 0.25 * Math.log10(A));      // proper speed (γv, in c) for a travel rate
+function gameFlight(inp, dtReal, auto = false) {
+  const k = st.keys;
+  let L = st.gameL;
+  if (!auto) {        // W ×10 a second (Shift ×1000), S slows fast, let go and it slowly coasts down
+    const upIn = Math.max(inp.main || 0, k.has('shift') ? 1 : 0);
+    if (upIn > 0) L = Math.max(L, GAME.min) + (k.has('shift') ? GAME.upFast : GAME.up) * upIn * dtReal;
+    else if (inp.reverse || k.has('control')) L -= GAME.down * dtReal;
+    else L -= GAME.coast * dtReal;
+    if (L < GAME.min) L = -Infinity;
+    st.gameL = L = Math.min(L, GAME.max);
+  }
+  let A = Number.isFinite(L) ? 10 ** L : 0;                       // light-seconds per real second
+  const f = forward(), right = new THREE.Vector3(1, 0, 0).applyQuaternion(shipQ), up = new THREE.Vector3(0, 1, 0).applyQuaternion(shipQ);
+  const T = targetInfo(st.target), key = st.target ? JSON.stringify(st.target) : null;
+  const frame = T && st.target.kind === 'body' && st.target.name !== 'Sun' ? solar.velAt(st.target.name, utNow(ship)) : [0, 0, 0];
+  st.arriving = false;
+  if (T && st.arrivedAt !== key && A > 0) {                        // heading for the target: ease in and stop in front of it
+    const r = T.pos.map((v, i) => v - ship.x[i]), d = Math.hypot(...r), c = (r[0] * f[0] + r[1] * f[1] + r[2] * f[2]) / d, rem = d - T.stop;
+    if (rem > 0 && (c > 0.97 || auto)) {
+      const cap = approachK(d, T) * (rem + 0.3 * T.stop) * P.YEAR_S;
+      if (cap < A) { A = cap; st.arriving = true; }
+      if (A * dtReal >= rem * P.YEAR_S) {                       // this frame reaches the parking point: stop there
+        ship.x = T.pos.map((v, i) => v - r[i] / d * T.stop); ship.u = [...frame];
+        st.gameL = -Infinity; st.arrivedAt = key; st.arriving = false; st.firing = 0; st.uSet = 0; st.gameA = 0; st.throttle = 0;
+        st.msg = { text: `Arrived at ${T.name} · free to fly around it now`, until: performance.now() + 3000 };
+        return true;
+      }
+    }
+  }
+  const u = gameU(A), side = Math.max(u * 0.3, 1e-6);
+  const sx = auto ? 0 : inp.sx || 0, sy = auto ? 0 : inp.sy || 0;
+  ship.u = [0, 1, 2].map(i => frame[i] + f[i] * u + (right.getComponent(i) * sx + up.getComponent(i) * sy) * side);
+  const w = A > 0 ? Math.max(1, A / u) : WARP[st.warpI];          // fast-forward: whatever the ship's speed can't cover
+  st.warpEff = w; st.uSet = u; st.gameA = A;
+  st.throttle = Number.isFinite(st.gameL) ? (st.gameL - GAME.min) / (GAME.max - GAME.min) : 0;
+  st.firing = auto ? (A > 0 ? 1 : 0) : inp.main ? 1 : inp.reverse ? -1 : 0;
+  st.strafe = { x: sx, y: sy };
+  P.step(ship, 0, f, dtReal * w / P.YEAR_S);
+  return false;
+}
+function gameAutopilot(dtReal) {
+  const T = targetInfo(st.ap.t);
+  if (!T) { st.ap = null; return; }
+  const r = T.pos.map((v, i) => v - ship.x[i]), d = Math.hypot(...r);
+  if (st.ap.phase === 'turn') {
+    st.warpEff = 0; st.firing = 0;
+    if (slewToward(r.map(v => v / d), dtReal, 1.6) < 0.003) { st.ap.phase = 'go'; st.gameL = Math.max(st.gameL, GAME.min); }
+    return;
+  }
+  slewToward(r.map(v => v / d), dtReal, 1);
+  // cruise at a speed fixed at the start, so the trip takes about 8 seconds (speeding up ×10^5 a second);
+  // the approach eases off by itself
+  if (st.ap.Lc === undefined) st.ap.Lc = Math.min(GAME.max, Math.log10(Math.max(1e-6, (d - T.stop) * P.YEAR_S / 8)));
+  st.gameL = Math.min(st.ap.Lc, Math.max(st.gameL, GAME.min) + 5 * dtReal);
+  if (gameFlight({}, dtReal, true)) { st.ap = null; st.warpI = 0; lookAt(T.pos.map((v, i) => v - ship.x[i])); }
 }
 const uFromThrottle = t => (t <= 0 ? 0 : Math.pow(10, -6 + 10 * t));      // proper speed in c: 0.3 km/s … γ ≈ 10,000
 function assist(inp, dtReal, aLevel) {
@@ -388,7 +467,7 @@ function simulate(dtReal) {
     if (!st.paused) { st.throttle = 0; autopilot(dtReal); }
     return;
   }
-  if (st.fa && !ship.light) {                        // in assist, W / S set the speed
+  if (st.fa && st.mode !== 'game' && !ship.light) {   // in assist, W / S set the speed
     st.throttle = Math.max(0, Math.min(1, st.throttle + (inp.main - inp.reverse) * 0.1 * dtReal));   // W / S, or the triggers: ×10 in speed per second held
     // let go of W and the ship coasts on, slowly losing speed: the set speed drifts down (×0.83 a second)
     if (!inp.main && !k.has('shift')) st.throttle = Math.max(0, st.throttle - 0.008 * dtReal);
@@ -405,6 +484,11 @@ function simulate(dtReal) {
     const T = targetInfo(st.target);
     if (!T) st.facing = false;
     else { const r = T.pos.map((v, i) => v - ship.x[i]), d = Math.hypot(...r); if (slewToward(r.map(v => v / d), dtReal, 1.6) < 1e-4) st.facing = false; }
+  }
+  if (st.mode === 'game' && !ship.light) {
+    if (st.paused) { st.firing = 0; return; }
+    gameFlight(inp, dtReal);
+    return;
   }
   // braking turns the ship tail-first, then fires the main engine
   if (st.brake && !ship.light) {
@@ -504,6 +588,11 @@ function engageAuto(matchOnly = false) {
   st.brake = false;
   const d = Math.hypot(...T.pos.map((v, i) => v - ship.x[i])) - T.stop;
   if (d < T.stop * 0.2 && !matchOnly) { st.msg = { text: `Already at ${T.name}`, until: performance.now() + 2000 }; return; }
+  if (st.mode === 'game') {
+    if (matchOnly) { st.gameL = -Infinity; st.msg = { text: `Moving with ${T.name}`, until: performance.now() + 2000 }; return; }
+    st.ap = { t: st.target, phase: 'turn', game: true };
+    return;
+  }
   const a = THRUST[st.thrustI] * P.G, trip = P.flipTrip(d, a);
   // pick a fast-forward so the trip takes about 12 seconds of real time
   // moving relative to the target (for a planet or moon, its own orbital velocity counts)? then first stop relative to it
@@ -516,6 +605,7 @@ function engageAuto(matchOnly = false) {
             warp: Math.min(1e10, Math.max(1, trip.tau * P.YEAR_S / 12)), tries: 0, trip };
 }
 function autopilot(dtReal) {
+  if (st.ap.game) return gameAutopilot(dtReal);
   const T0 = targetInfo(st.ap.t);
   if (!T0) { st.ap = null; return; }
   // Fly in the target's own frame: a planet or moon moves (the Moon at ~30 km/s round the Sun), and the ship
@@ -612,7 +702,7 @@ function collide(prev) {
     const at = a.map((v, i) => v + dv[i] * tHit), d = Math.hypot(...at);
     const n = d > 0 ? at.map(v => v / d) : forward().map(v => -v);
     ship.x = pos.map((v, i) => v + n[i] * r * 1.03); ship.u = [...vel()]; ship.light = false;      // left resting on it, moving with it
-    st.brake = false; st.ap = null;
+    st.brake = false; st.ap = null; st.gameL = -Infinity;
     st.msg = { text: `Stopped at the surface of ${name}`, until: performance.now() + 3000 };
     return true;
   };
@@ -644,7 +734,7 @@ function targetNearestCentre() {
 // how long the autopilot would take at the current thrust (accelerate, flip, brake), on both clocks
 function eta(T) {
   const d = Math.hypot(...T.pos.map((v, i) => v - ship.x[i])) - T.stop;
-  if (d <= 0) return 'here';
+  if (d <= T.stop * 0.05) return 'you are here';
   const trip = P.flipTrip(d, THRUST[st.thrustI] * P.G);
   return Math.abs(trip.t - trip.tau) / trip.tau < 0.01 ? `${fmtDur(trip.tau)} at ${THRUST[st.thrustI]} g`
     : `${fmtDur(trip.tau)} on board, ${fmtDur(trip.t)} on Earth at ${THRUST[st.thrustI]} g`;
@@ -669,7 +759,7 @@ function drawTarget(view) {
     const c = (toSun[0] * toShip[0] + toSun[1] * toShip[1] + toSun[2] * toShip[2]) / (Math.hypot(...toSun) * Math.hypot(...toShip));
     lit = ` · ${Math.round((1 + c) / 2 * 100)}% of its face lit`;
   }
-  const ap = st.ap ? { turn: 'turning towards it', burn: 'accelerating', flip: 'turning round to brake', brake: 'braking' }[st.ap.phase] : null;
+  const ap = st.ap ? { turn: 'turning towards it', go: st.arriving ? 'slowing for arrival' : 'flying there', burn: 'accelerating', flip: 'turning round to brake', brake: 'braking' }[st.ap.phase] : null;
   tmark.style.display = ''; tmark.style.left = x + 'px'; tmark.style.top = y + 'px';
   tmark.className = edge === false ? '' : 'edge';
   tmark.querySelector('.arrow').style.transform = edge === false ? '' : `rotate(${edge}rad)`;
@@ -937,9 +1027,10 @@ function drawHud(now, frozen) {
     <div class="big">${fmtSpeed()}</div>
     ${relSpeedRow()}
     ${row('Time on board', ship.light ? '<span class="imp">stopped</span>' : g < 1.0000001 ? 'runs normally' : fmtFactor(g) + '× slower than Earth')}
-    ${ship.light ? '' : `<div class="row"><span class="k">${st.fa ? 'Throttle' : 'Engine'} ${THRUST[st.thrustI]} g</span><span class="thr"><i style="width:${Math.round(Math.max(st.throttle, st.firing > 0 ? st.firing : 0) * 100)}%"></i></span><span>${st.brake ? 'braking' : thrusting ? (st.firing < 0 ? 'retro-rockets' : Math.round(Math.max(st.throttle, st.firing) * 100) + '%') : st.throttle ? Math.round(st.throttle * 100) + '%' : 'off'}</span></div>`}
-    ${st.fa && !ship.light ? row('Flight assist', `set to ${fmtU(st.uSet)}${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : st.reachIn > 1 / P.YEAR_S ? ` <span class="k">· there in ${fmtDur(st.reachIn)}</span>` : ''}`) : row('Flight assist', '<span class="k">off (Y)</span>')}
-    ${row('Fast-forward', st.ap ? (w === 0 ? 'held while turning' : `×${fmtFactor(w)} (autopilot)`) : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` · 1 s = ${fmtDur(w / P.YEAR_S)}${st.autoFF ? ' <span class="ok">(while changing speed)</span>' : limited ? ' <span class="k">(eased)</span>' : ''}`)}
+    ${ship.light ? '' : `<div class="row"><span class="k">${st.mode === 'game' ? 'Speed' : `${st.fa ? 'Throttle' : 'Engine'} ${THRUST[st.thrustI]} g`}</span><span class="thr"><i style="width:${Math.round(Math.max(st.throttle, st.firing > 0 ? st.firing : 0) * 100)}%"></i></span><span>${st.brake ? 'braking' : thrusting ? (st.firing < 0 ? 'retro-rockets' : Math.round(Math.max(st.throttle, st.firing) * 100) + '%') : st.throttle ? Math.round(st.throttle * 100) + '%' : 'off'}</span></div>`}
+    ${st.mode === 'game' && !ship.light ? row('Flight', `game mode <span class="k">· Y: change</span>`) + row('Travel', st.gameA > 0 ? `${fmtDist(st.gameA / P.YEAR_S)} a second${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : ''}` : 'stopped') :
+      st.fa && !ship.light ? row('Flight assist', `set to ${fmtU(st.uSet)}${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : st.reachIn > 1 / P.YEAR_S ? ` <span class="k">· there in ${fmtDur(st.reachIn)}</span>` : ''}`) : row('Flight', 'pure physics <span class="k">· Y: change</span>')}
+    ${row('Fast-forward', st.ap ? (w === 0 ? 'held while turning' : `×${fmtFactor(w)} (autopilot)`) : st.mode === 'game' && st.gameA > 1 ? `×${fmtFactor(w)} <span class="k">(part of the travel speed)</span>` : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` · 1 s = ${fmtDur(w / P.YEAR_S)}${st.autoFF ? ' <span class="ok">(while changing speed)</span>' : limited ? ' <span class="k">(eased)</span>' : ''}`)}
     ${st.gamepad ? `<div class="k small">Gamepad: ${st.gamepad.replace(/\(.*\)/, '').slice(0, 40)}</div>` : ''}`;
   // where and when, plus anything worth knowing right now
   const notes = [

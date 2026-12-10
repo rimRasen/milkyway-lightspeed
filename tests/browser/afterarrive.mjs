@@ -5,7 +5,7 @@ try {
   const page = await browser.newPage(); const logs = [];
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`${srv.url}?test=1&mode=assist`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
   await wait(800);
   const dist = () => page.evaluate(() => { const T = ls.targetInfo(ls.st.target); return Math.hypot(...T.pos.map((v, i) => v - ls.ship.x[i])) / T.stop; });

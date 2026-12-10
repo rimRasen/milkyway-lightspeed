@@ -6,7 +6,7 @@ try {
     const page = await browser.newPage(); const logs = [];
     page.on('pageerror', e => logs.push('pageerror: ' + e.message));
     await page.setViewport({ width: 1280, height: 720 });
-    await page.goto(`${srv.url}?test=1`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    await page.goto(`${srv.url}?test=1&mode=assist`, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
     await wait(1000);
     await page.keyboard.press('/'); await page.keyboard.type(name); await wait(400);

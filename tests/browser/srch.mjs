@@ -4,7 +4,7 @@ try {
   const page = await browser.newPage();
   page.on('pageerror', e => console.log('pageerror:', e.message));
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`${srv.url}?test=1&mode=assist`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
   await wait(1000);
   console.log(await page.evaluate(() => { const c = ls.galaxy.layers.clusters.items.find(it => it[0].startsWith('Melotte_22')); return JSON.stringify(c); }));

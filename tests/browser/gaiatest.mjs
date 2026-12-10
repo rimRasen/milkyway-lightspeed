@@ -6,7 +6,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text().slice(0, 200)); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1&look=0.1305,0.9914,0`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`${srv.url}?test=1&mode=assist&look=0.1305,0.9914,0`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
   await wait(3000);
   const info = () => page.evaluate(() => ({ nodes: [...ls.gaia.loaded.values()].filter(l => l.points.visible).length, stars: ls.gaia.count(), total: ls.gaia.index.count }));

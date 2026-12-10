@@ -3,7 +3,7 @@ const srv = await serve(process.argv[2]), browser = await launch();
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`${srv.url}?test=1&mode=assist`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
   await wait(1000);
   const km = () => page.evaluate(() => { const u = Math.hypot(...ls.ship.u); return [u / Math.sqrt(1 + u * u) * 299792.458, ls.st.uSet * 299792.458]; });

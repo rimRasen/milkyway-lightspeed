@@ -6,7 +6,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') logs.push('error: ' + m.text().slice(0, 300)); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`);
+  await page.goto(`${srv.url}?test=1&mode=assist`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   await wait(800);
   await page.keyboard.press('/'); await page.keyboard.type('alpha ori', { delay: 30 }); await wait(300);
@@ -21,7 +21,7 @@ try {
   await page.keyboard.down('Shift'); await page.keyboard.press('Enter'); await page.keyboard.up('Shift');
   const t0 = Date.now(); let last = '';
   while (Date.now() - t0 < 45000) {
-    const s = await page.evaluate(() => ({ phase: ls.st.ap?.phase || 'off', hud: ((document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText) + '\n' + document.getElementById('hud2').innerText).split('\n').slice(0, 1).join(''), msg: ls.st.msg?.text }));
+    const s = await page.evaluate(() => ({ phase: ls.st.ap?.phase || 'off', hud: (document.getElementById('hud').innerText + '\n' + document.getElementById('hud2').innerText).split('\n').slice(0, 1).join(''), msg: ls.st.msg?.text }));
     if (s.phase !== last) { console.log(((Date.now() - t0) / 1000).toFixed(1) + 's', JSON.stringify(s)); last = s.phase; }
     if (s.phase === 'off' && Date.now() - t0 > 2000) break;
     await wait(300);

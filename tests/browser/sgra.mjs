@@ -5,7 +5,7 @@ try {
   const page = await browser.newPage();
   page.on('pageerror', e => console.log('pageerror:', e.message));
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`${srv.url}?test=1&mode=assist`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 120000 });
   await wait(1500);
   await page.evaluate(() => {

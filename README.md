@@ -39,7 +39,7 @@ then open http://localhost:8000.
 
 ## Controls
 
-Flight assist is on by default: the ship flies where its nose points, the throttle sets a speed, and the engines (no stronger than the selected 1–1000 g) do the rest. Head for a target and it slows down in time to park in front of it; overshoot, turn round, and it comes back. Y switches to pure physics, where turning doesn't change your course and W / S fire the engines.
+Three flight modes, switched with Y. **Game flight** (the default) is direct: the ship goes exactly where it points, W speeds up (Shift much faster), let go and it coasts and slowly loses speed, S slows down, X stops. Speed is how far you travel each real second, from 300 m/s to 20,000 light-years; past ~70% of light speed the rest is fast-forward, and both clocks show the real time it takes. Fly at a target and it eases in and stops in front of it. **Flight assist** uses real thrust (1–1000 g), steered for you so the ship flies where it points. **Pure physics** leaves it all to you: turning doesn't change your course and W / S fire the engines. On autopilot the controls lock; scroll zooms, right-drag looks around, left-click takes back control.
 
 | Key | |
 |---|---|
@@ -48,7 +48,7 @@ Flight assist is on by default: the ship flies where its nose points, the thrott
 | W / S | faster / slower (assist) · fire the engines (assist off) · X stop · Z full |
 | A / D · R / F | slide left / right · up / down |
 | 1 – 4 | engine power 1 g, 10 g, 100 g, 1000 g |
-| Y | flight assist on / off |
+| Y | flight mode: game · assisted · pure physics |
 | / | search stars (name, Bayer or Flamsteed designation in any form, HIP or HD number), planets, the Moon, the Sun · Enter targets and turns you to face it · Shift+Enter flies there |
 | T · N | target what's in the middle of the screen · point the nose at the target |
 | G · M · Esc | autopilot to the target · match its speed · clear the target |

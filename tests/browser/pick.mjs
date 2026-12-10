@@ -6,7 +6,7 @@ try {
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') logs.push('error: ' + m.text().slice(0, 300)); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`${srv.url}?test=1&look=0.1305,0.9914,0`);
+  await page.goto(`${srv.url}?test=1&mode=assist&look=0.1305,0.9914,0`);
   await page.waitForFunction('window.ls && window.ls.ready', { timeout: 60000 });
   await wait(1000);
   // drag 100 px right: the nose should turn by exactly 100 px worth of view, and stop when the mouse stops
