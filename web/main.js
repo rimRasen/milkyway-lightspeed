@@ -149,6 +149,7 @@ const cv = renderer.domElement;
 let drag = null;
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => {
+  if (st.ap && e.button === 0) { cancelAuto(); drag = null; e.preventDefault(); return; }   // left click stops the autopilot
   drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0, orbit: e.button === 2 || e.shiftKey };
   cv.setPointerCapture(e.pointerId);
   closePick();
@@ -163,6 +164,7 @@ cv.addEventListener('pointermove', e => {
   drag.moved += Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
   if (st.map) {                                    // galaxy map: drag pans across the disc
     const m = mapPan(e.clientX - drag.x, e.clientY - drag.y); st.map.c = st.map.c.map((v, i) => v + m[i]);
+  } else if (st.ap && !drag.orbit) {              // flying on autopilot: only looking around is allowed
   } else if (drag.orbit && st.cam === 'chase') {          // look around the ship
     st.orbit.yaw -= dx * 2; st.orbit.pitch = Math.max(-1.45, Math.min(1.45, st.orbit.pitch - dy * 2));
   } else if (drag.moved >= 5) {                   // steer: the ship turns exactly as far as the mouse moves
@@ -187,6 +189,11 @@ cv.addEventListener('wheel', e => {
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input')) return;        // typing in the search box
   const k = e.key.toLowerCase();
+  if (st.ap) {                                   // on autopilot the controls are locked; Esc stops it like a left click
+    if (k === 'escape') cancelAuto();
+    if (k === ' ' || k.startsWith('arrow') || k === '/') e.preventDefault();
+    return;
+  }
   st.keys.add(k);
   if (k >= '1' && k <= '4') st.thrustI = +k - 1;
   else if (k === ',') st.warpI = Math.max(0, st.warpI - 1);
@@ -243,6 +250,12 @@ function readInputs() {
     inp.roll += (bt(4).pressed ? 1 : 0) - (bt(5).pressed ? 1 : 0);
     inp.main = Math.max(inp.main, bt(7).value); inp.reverse = Math.max(inp.reverse, bt(6).value);
     const edge = i => bt(i).pressed && !pad.prev[i];
+    if (st.ap) {                                 // locked on autopilot: only B, to stop it
+      if (edge(1)) cancelAuto();
+      pad.prev = gp.buttons.map(b => b.pressed);
+      for (const a of ['yaw', 'pitch', 'roll', 'sx', 'sy', 'main', 'reverse']) inp[a] = 0;
+      return inp;
+    }
     if (edge(0)) engageAuto();                   // A: autopilot to the target
     if (edge(1)) { cancelAuto(); if (st.fa) st.throttle = 0; else st.brake = Math.hypot(...ship.u) > 0; }   // B: stop
     if (edge(2)) targetNearestCentre();          // X: target what's in the middle
@@ -315,7 +328,16 @@ function assist(inp, dtReal, aLevel) {
     }
     return { want, uSet, arriving, rem };
   };
-  let wf = Math.min(WARP[st.warpI], MAX_LY_PER_S * P.YEAR_S / P.gammaOf(ship.u));
+  let wf = WARP[st.warpI];
+  // speeding up or slowing down: time runs faster until the speed has caught up with the throttle, so the
+  // change shows within a second or two (at 1 g, real time, it would take days to notice)
+  st.autoFF = false;
+  if (!(T && st.lock === key)) {
+    const gap = Math.abs(Math.asinh(uThrottle) - P.rapidityOf(ship.u.map((v, i) => v - frame[i])));
+    const auto = gap / aLevel * P.YEAR_S / 0.8;
+    if (auto > wf * 1.5) { wf = auto; st.autoFF = true; }
+  }
+  wf = Math.min(wf, MAX_LY_PER_S * P.YEAR_S / P.gammaOf(ship.u));
   if (T && st.lock === key) wf = Math.min(wf, approachWarp(Math.hypot(...T.pos.map((v, i) => v - ship.x[i])), T, ship.u.map((v, i) => v - frame[i])));
   const dt = dtReal * wf / P.YEAR_S;
   const tEnd = ship.t + MAX_LY_PER_S * dtReal;
@@ -361,6 +383,11 @@ function assist(inp, dtReal, aLevel) {
 
 function simulate(dtReal) {
   const k = st.keys, inp = readInputs();
+  if (st.ap && !ship.light) {                       // autopilot: controls locked, it flies the ship
+    rotate({ yaw: 0, pitch: 0, roll: 0 }, dtReal);
+    if (!st.paused) { st.throttle = 0; autopilot(dtReal); }
+    return;
+  }
   if (st.fa && !ship.light) {                        // in assist, W / S set the speed
     st.throttle = Math.max(0, Math.min(1, st.throttle + (inp.main - inp.reverse) * 0.3 * dtReal));   // W / S, or the triggers
     inp.main = 0; inp.reverse = 0;
@@ -466,7 +493,7 @@ function targetInfo(t) {
   return { name, pos, r, stop: r > 0 ? r * 6 : 50 * P.AU_LY };
 }
 function setTarget(t) { st.target = t; cancelAuto(); st.arrivedAt = null; }
-function cancelAuto() { if (st.ap) { st.ap = null; st.msg = { text: 'Autopilot off', until: performance.now() + 1500 }; } }
+function cancelAuto() { if (st.ap) { st.ap = null; st.keys.clear(); st.msg = { text: 'Autopilot stopped: you have the controls', until: performance.now() + 2000 }; } }
 function engageAuto(matchOnly = false) {
   st.arrivedAt = null;
   const T = targetInfo(st.target);
@@ -645,7 +672,7 @@ function drawTarget(view) {
   tmark.className = edge === false ? '' : 'edge';
   tmark.querySelector('.arrow').style.transform = edge === false ? '' : `rotate(${edge}rad)`;
   tmark.querySelector('.tx').innerHTML = `<b>${T.name}</b> · ${fmtDist(Math.max(0, d - T.r))}${lit}<br>` +
-    (ap ? `<span class="ap">Autopilot: ${ap}</span>` : `<span class="k">${eta(T)} · G: go · N: face it · Esc: clear</span>`);
+    (ap ? `<span class="ap">Autopilot: ${ap}</span><br><span class="k">controls locked · scroll to zoom · right-drag to look around · left-click to stop</span>` : `<span class="k">${eta(T)} · G: go · N: face it · Esc: clear</span>`);
 }
 
 // ---------- click on something: a menu of what to do with it ----------
@@ -740,7 +767,7 @@ const split = v => { const h = Math.fround(v); return [h, Math.fround(v - h)]; }
 
 // ---------- labels ----------
 const lbRoot = document.getElementById('labels');
-lbRoot.addEventListener('click', e => { const el = e.target.closest('.lb'); if (el && el._tgt) openPick(el._tgt, e.clientX, e.clientY); });
+lbRoot.addEventListener('click', e => { if (st.ap) { cancelAuto(); return; } const el = e.target.closest('.lb'); if (el && el._tgt) openPick(el._tgt, e.clientX, e.clientY); });
 const pool = [];
 const placed = [];
 let labelled = [];
@@ -901,7 +928,7 @@ function drawHud(now, frozen) {
   if (now - nearest.t > 500) nearest = { t: now, text: nearestStar() };
   const g = ship.light ? Infinity : P.gammaOf(ship.u);
   const thrusting = !ship.light && st.firing !== 0;
-  const w = st.warpEff ?? WARP[st.warpI], limited = w < WARP[st.warpI] * 0.999;
+  const w = st.warpEff ?? WARP[st.warpI], limited = !st.autoFF && w < WARP[st.warpI] * 0.999;
   const row = (k, v) => `<div class="row"><span class="k">${k}</span><span>${v}</span></div>`;
   // flight: how fast, how hard the engine pushes, how fast time runs
   hud.innerHTML = `
@@ -910,7 +937,7 @@ function drawHud(now, frozen) {
     ${row('Time on board', ship.light ? '<span class="imp">stopped</span>' : g < 1.0000001 ? 'runs normally' : fmtFactor(g) + '× slower than Earth')}
     ${ship.light ? '' : `<div class="row"><span class="k">${st.fa ? 'Throttle' : 'Engine'} ${THRUST[st.thrustI]} g</span><span class="thr"><i style="width:${Math.round(Math.max(st.throttle, st.firing > 0 ? st.firing : 0) * 100)}%"></i></span><span>${st.brake ? 'braking' : thrusting ? (st.firing < 0 ? 'retro-rockets' : Math.round(Math.max(st.throttle, st.firing) * 100) + '%') : st.throttle ? Math.round(st.throttle * 100) + '%' : 'off'}</span></div>`}
     ${st.fa && !ship.light ? row('Flight assist', `set to ${fmtU(st.uSet)}${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : st.reachIn > 1 / P.YEAR_S ? ` <span class="k">· there in ${fmtDur(st.reachIn)}</span>` : ''}`) : row('Flight assist', '<span class="k">off (Y)</span>')}
-    ${row('Fast-forward', st.ap ? (w === 0 ? 'held while turning' : `×${fmtFactor(w)} (autopilot)`) : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` · 1 s = ${fmtDur(w / P.YEAR_S)}${limited ? ' <span class="k">(eased)</span>' : ''}`)}
+    ${row('Fast-forward', st.ap ? (w === 0 ? 'held while turning' : `×${fmtFactor(w)} (autopilot)`) : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` · 1 s = ${fmtDur(w / P.YEAR_S)}${st.autoFF ? ' <span class="ok">(while changing speed)</span>' : limited ? ' <span class="k">(eased)</span>' : ''}`)}
     ${st.gamepad ? `<div class="k small">Gamepad: ${st.gamepad.replace(/\(.*\)/, '').slice(0, 40)}</div>` : ''}`;
   // where and when, plus anything worth knowing right now
   const notes = [
@@ -977,14 +1004,19 @@ function placeCamera() {
     const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), new THREE.Vector3(...ZG.map(v => -v)), new THREE.Vector3(...XG));
     camera.quaternion.setFromRotationMatrix(m); return;
   }
-  if (st.cam === 'cockpit') { camera.quaternion.copy(shipQ); return; }
+  const kickTo = st.paused ? 0 : st.firing > 0 ? st.firing : st.firing < 0 ? -0.5 : 0;
+  st.kick = (st.kick || 0) + (kickTo - (st.kick || 0)) * 0.06;
+  const tt = performance.now() / 1000, sh = 0.0025 * Math.max(0, Math.abs(st.kick) - 0.15);
+  const shake = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.sin(tt * 41) * sh, Math.sin(tt * 33 + 1) * sh, 0));
+  if (st.cam === 'cockpit') { camera.quaternion.copy(shipQ).multiply(shake); return; }
   const orbitQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(st.orbit.pitch, st.orbit.yaw, 0, 'YXZ'));
   const camQ = shipQ.clone().multiply(orbitQ);
-  const pos = new THREE.Vector3(0, st.dist * 0.17, st.dist).applyQuaternion(camQ);
-  const target = new THREE.Vector3(0, 0, -st.dist * 0.35).applyQuaternion(camQ);
+  const dk = st.dist * (1 + 0.22 * Math.max(0, st.kick) - 0.08 * Math.max(0, -st.kick));    // pulled back under thrust
+  const pos = new THREE.Vector3(0, dk * 0.17, dk).applyQuaternion(camQ);
+  const target = new THREE.Vector3(0, 0, -dk * 0.35).applyQuaternion(camQ);
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camQ);
   const m = new THREE.Matrix4().lookAt(pos, target, up);
-  camera.quaternion.setFromRotationMatrix(m);
+  camera.quaternion.setFromRotationMatrix(m).multiply(shake);
   shipCam.position.copy(pos); shipCam.quaternion.copy(camera.quaternion);
   if (shipCam.fov !== camera.fov) { shipCam.fov = camera.fov; shipCam.updateProjectionMatrix(); }
 }
