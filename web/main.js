@@ -273,6 +273,18 @@ function rotate(inp, dtReal) {
 // Flight assist: the throttle sets a speed along the nose, and the engines (up to the selected g, in any
 // direction) steer the velocity to it, cancelling drift. With a target ahead, the speed is capped so the ship
 // can still stop in front of it; for a planet or moon, speeds are taken relative to that body.
+// Arriving slowly: fast-forward eases off near a target so its approach plays out over several seconds.
+// The cap limits how fast the distance to it shrinks, i.e. how fast it grows on screen: quickly while it is
+// still a point of light (×20 a second), then gently once it shows a disc (about ×2 a second).
+function approachWarp(d, T, u) {
+  const ul = Math.hypot(...u);
+  if (!(ul > 0) || !(d > 0)) return Infinity;
+  const rEff = Math.max(T.r || 0, T.stop / 6);
+  const px = rEff / d / (camera.fov * Math.PI / 180 / innerHeight);       // its apparent radius in pixels
+  const f = THREE.MathUtils.clamp(Math.log(px / 0.3) / Math.log(10), 0, 1);
+  const k = Math.exp(Math.log(3) * (1 - f) + Math.log(0.7) * f);           // e-folds of distance per real second
+  return Math.max(1, k * d * P.YEAR_S / ul);
+}
 const uFromThrottle = t => (t <= 0 ? 0 : Math.pow(10, -6 + 10 * t));      // proper speed in c: 0.3 km/s … γ ≈ 10,000
 function assist(inp, dtReal, aLevel) {
   const f = forward(), right = new THREE.Vector3(1, 0, 0).applyQuaternion(shipQ), up = new THREE.Vector3(0, 1, 0).applyQuaternion(shipQ);
@@ -303,7 +315,9 @@ function assist(inp, dtReal, aLevel) {
     }
     return { want, uSet, arriving, rem };
   };
-  const dt = dtReal * Math.min(WARP[st.warpI], MAX_LY_PER_S * P.YEAR_S / P.gammaOf(ship.u)) / P.YEAR_S;
+  let wf = Math.min(WARP[st.warpI], MAX_LY_PER_S * P.YEAR_S / P.gammaOf(ship.u));
+  if (T && st.lock === key) wf = Math.min(wf, approachWarp(Math.hypot(...T.pos.map((v, i) => v - ship.x[i])), T, ship.u.map((v, i) => v - frame[i])));
+  const dt = dtReal * wf / P.YEAR_S;
   const tEnd = ship.t + MAX_LY_PER_S * dtReal;
   let rem = dt, push = [0, 0, 0], used = 0, w = wanted();
   for (let i = 0; i < 200 && rem > 0 && ship.t < tEnd; i++) {
@@ -502,7 +516,7 @@ function autopilotIn(ship, T, dtReal) {
     st.warpEff = 0;
     return;
   }
-  const g0 = P.gammaOf(ship.u), warp = Math.min(ap.warp, MAX_LY_PER_S * P.YEAR_S / g0);
+  const g0 = P.gammaOf(ship.u), warp = Math.min(ap.warp, MAX_LY_PER_S * P.YEAR_S / g0, approachWarp(Math.hypot(...relOf()), T, ship.u));
   st.warpEff = warp;
   const tEnd = ship.t + MAX_LY_PER_S * dtReal;
   let rem = dtReal * warp / P.YEAR_S;
