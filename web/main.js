@@ -131,7 +131,15 @@ const lookAt = (dir, up = [0, 0, 1]) => {
   const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), new THREE.Vector3(...dir), new THREE.Vector3(...up));
   shipQ.setFromRotationMatrix(m);
 };
-lookAt(vec('look') || home.earth.map((v, i) => v - ship.x[i]));
+// start with Earth just below the nose, not dead ahead: holding W first thing then flies past it (closest
+// approach about 18,000 km), instead of straight into it
+function homeHeading() {
+  const d = home.earth.map((v, i) => v - home.pos[i]), dl = Math.hypot(...d), n = d.map(v => v / dl);
+  const up = [-n[2] * n[0], -n[2] * n[1], 1 - n[2] * n[2]], ul = Math.hypot(...up);
+  const a = 18 * Math.PI / 180;
+  return n.map((v, i) => Math.cos(a) * v + Math.sin(a) * up[i] / ul);
+}
+lookAt(vec('look') || homeHeading());
 
 const THRUST = [1, 10, 100, 1000];
 const WARP = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10];
@@ -185,7 +193,16 @@ function turn(yaw, pitch, roll) {
   qq.normalize();
 }
 cv.addEventListener('wheel', e => {
-  if (st.map) { st.map.H = Math.min(400000, Math.max(300, st.map.H * Math.exp(e.deltaY * 0.0015))); return; }
+  if (st.map) {                // zoom towards the point under the cursor, which stays put
+    const cur = [e.clientX, e.clientY];
+    // the point of the disc under the cursor: start from the centre and correct with the real projection
+    let P = [...st.map.c];
+    for (let k = 0; k < 4; k++) { const sp = project(P); if (!sp) break; const m = mapPan(cur[0] - sp[0], cur[1] - sp[1]); P = P.map((v, i) => v - m[i]); }
+    st.map.H = Math.min(400000, Math.max(300, st.map.H * Math.exp(e.deltaY * 0.0015)));
+    // then slide the map so that point is back under the cursor
+    for (let k = 0; k < 4; k++) { const sp = project(P); if (!sp) break; const m = mapPan(cur[0] - sp[0], cur[1] - sp[1]); st.map.c = st.map.c.map((v, i) => v + m[i]); }
+    return;
+  }
   if (st.cam === 'chase' && !e.ctrlKey) st.dist = Math.min(3000, Math.max(45, st.dist * Math.exp(e.deltaY * 0.001)));
   else { camera.fov = Math.min(120, Math.max(0.5, camera.fov * Math.exp(e.deltaY * 0.001))); camera.updateProjectionMatrix(); }
 }, { passive: true });
@@ -217,11 +234,15 @@ addEventListener('keydown', e => {
   }
   else if (k === 'h') {      // start over: back near Earth, clocks reset
     Object.assign(ship, { x: [...home.pos], u: [0, 0, 0], light: false, tau: 0, t: 0 }); st.brake = false; st.warpI = 0; cancelAuto();
-    lookAt(home.earth.map((v, i) => v - ship.x[i]));
+    lookAt(homeHeading());
   }
   else if (k === '-') st.mlim = Math.max(2, st.mlim - 0.5);
   else if (k === '=' || k === '+') st.mlim = Math.min(14, st.mlim + 0.5);
-  else if (k === '?') document.getElementById('help').classList.toggle('min');
+  else if (k === '?') {        // basic → full → hidden → basic
+    const h = document.getElementById('help'), m = h.classList;
+    if (m.contains('min')) m.remove('min'); else if (m.contains('full')) { m.remove('full'); m.add('min'); } else m.add('full');
+    h.querySelector('.hint').textContent = m.contains('min') ? '(? to show)' : m.contains('full') ? '(? to hide)' : '(? for more)';
+  }
   else if (k === '/') { e.preventDefault(); qInput.focus(); qInput.select(); }
   else if (k === 'n') { st.facing = !!st.target; cancelAuto(); }
   else if (k === 'u') toggleMap();
@@ -768,7 +789,7 @@ function drawTarget(view) {
   tmark.className = edge === false ? '' : 'edge';
   tmark.querySelector('.arrow').style.transform = edge === false ? '' : `rotate(${edge}rad)`;
   tmark.querySelector('.tx').innerHTML = `<b>${T.name}</b> · ${fmtDist(Math.max(0, d - T.r))}${lit}<br>` +
-    (ap ? `<span class="ap">Autopilot: ${ap}</span><br><span class="k">controls locked · scroll to zoom · right-drag to look around · left-click to stop</span>` : `<span class="k">${eta(T)} · G: go · N: face it · Esc: clear</span>`);
+    (ap ? `<span class="ap">Autopilot: ${ap}</span><br><span class="k">controls locked · scroll to zoom · right-drag to look around · left-click to stop</span>` : `<span class="k">${(e => e === 'you are here' ? e : e + ' · G: go')(eta(T))} · N: face it · Esc: clear</span>`);
 }
 
 // ---------- click on something: a menu of what to do with it ----------
@@ -872,9 +893,12 @@ lbRoot.addEventListener('click', e => { if (st.ap) { cancelAuto(); return; } con
 const pool = [];
 const placed = [];
 let labelled = [];
+// screen boxes already taken: the ship (chase view), the target marker's text, labels placed so far
+const overlaps = (b) => placed.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
 function label(i, text, x, y, cls, tgt) {
-  if (placed.some(([px, py]) => Math.abs(px - x) < 70 && Math.abs(py - y) < 14)) return i;   // skip overlapping labels
-  placed.push([x, y]);
+  const box = [x + 4, y - 8, x + 12 + text.length * 6.6, y + 8];   // .lb: 12px text, shifted 8px right, centred on y
+  if (overlaps(box)) return i;   // skip labels that would collide
+  placed.push(box);
   let el = pool[i];
   if (!el) { el = pool[i] = document.createElement('div'); lbRoot.appendChild(el); }
   el.className = 'lb ' + cls; el.textContent = text; el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.display = '';
@@ -907,8 +931,26 @@ function apparentMag(i, view) {
   }
   return { m, p, d };
 }
+const shipBox = new THREE.Box3(), corner = new THREE.Vector3();
+function shipScreenBox() {          // the ship's outline on screen in the chase view, so labels don't sit on it
+  if (st.cam !== 'chase') return null;
+  shipBox.setFromObject(craft.group);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let k = 0; k < 8; k++) {
+    corner.set(k & 1 ? shipBox.max.x : shipBox.min.x, k & 2 ? shipBox.max.y : shipBox.min.y, k & 4 ? shipBox.max.z : shipBox.min.z).project(shipCam);
+    if (corner.z > 1) return null;
+    const x = (corner.x + 1) / 2 * innerWidth, y = (1 - corner.y) / 2 * innerHeight;
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  // the box of a 3D object is generous; shrink it a little so labels can come close
+  const sx = (x1 - x0) * 0.08, sy = (y1 - y0) * 0.08;
+  return [x0 + sx, y0 + sy, x1 - sx, y1 - sy];
+}
 function drawLabels(view) {
   let n = 0; placed.length = 0;
+  if (frameNo % 6 === 0 || !st.shipBox) st.shipBox = shipScreenBox();
+  if (st.shipBox) placed.push(st.shipBox);
+  if (tmark.style.display !== 'none') { const r = tmark.querySelector('.tx').getBoundingClientRect(); placed.push([r.left - 40, r.top - 4, r.right + 4, r.bottom + 4]); }
   const sunDist = Math.hypot(...ship.x);
   if (sunDist < 0.05) {
     for (const b of solar.bodies) {
@@ -962,8 +1004,8 @@ function fmtDur(yrs) {
 function fmtDist(ly) {
   const km = ly * P.LY_M / 1000;
   if (km < 1e6) return `${fmtN(km)} km`;
-  if (ly < 0.05) return `${fmtN(ly / P.AU_LY, ly / P.AU_LY < 10 ? 3 : 1)} AU`;
-  if (ly < 1e6) return `${fmtN(ly, ly < 100 ? 3 : 1)} light-years`;
+  if (ly < 0.05) return `${fmtN(ly / P.AU_LY, ly / P.AU_LY < 10 ? 2 : 1)} AU`;
+  if (ly < 1e6) return `${fmtN(ly, ly < 10 ? 2 : ly < 1000 ? 1 : 0)} light-years`;   // never 3 decimals: 80.787 reads like 80,787
   if (ly < 1e9) return `${fmtN(ly / 1e6, 2)} million light-years`;
   return `${fmtN(ly / 1e9, 2)} billion light-years`;
 }
@@ -1022,7 +1064,9 @@ function nearestStar() {
 function relSpeedRow() {
   const t = st.target;
   if (!t || t.kind !== 'body' || t.name === 'Sun' || ship.light) return '';
-  const tv = solar.velAt(t.name, utNow(ship)), du = ship.u.map((v, i) => v - tv[i]), b = Math.hypot(...du);
+  // ship.u is proper velocity (γv); the planet moves at ~1e-4 c, so the plain difference of velocities is exact enough
+  const tv = solar.velAt(t.name, utNow(ship)), g = Math.sqrt(1 + ship.u[0] ** 2 + ship.u[1] ** 2 + ship.u[2] ** 2);
+  const b = Math.hypot(...ship.u.map((v, i) => v / g - tv[i]));
   return `<div class="row"><span class="k">Relative to ${t.name}</span><span>${b < 1e-3 ? fmtN(b * 299792.458, 2) + ' km/s' : fmtN(b * 100, 2) + '% of light speed'}</span></div>`;
 }
 const hud2 = document.getElementById('hud2'), hud = document.getElementById('hud'), modeEl = document.getElementById('mode');
@@ -1036,9 +1080,9 @@ function drawHud(now, frozen) {
   hud.innerHTML = `
     <div class="big">${fmtSpeed()}</div>
     ${relSpeedRow()}
-    ${row('Time on board', ship.light ? '<span class="imp">stopped</span>' : g < 1.0000001 ? 'runs normally' : fmtFactor(g) + '× slower than Earth')}
+    ${row('Time on board', ship.light ? '<span class="imp">stopped</span>' : g < 1 + 1e-12 ? 'runs normally' : g < 1.01 ? `${+((1 - 1 / g) * 100).toPrecision(2)}% slower than Earth` : fmtFactor(g) + '× slower than Earth')}
     ${ship.light ? '' : `<div class="row"><span class="k">${st.mode === 'game' ? 'Speed' : `${st.fa ? 'Throttle' : 'Engine'} ${THRUST[st.thrustI]} g`}</span><span class="thr"><i style="width:${Math.round(Math.max(st.throttle, st.firing > 0 ? st.firing : 0) * 100)}%"></i></span><span>${st.brake ? 'braking' : thrusting ? (st.firing < 0 ? 'retro-rockets' : Math.round(Math.max(st.throttle, st.firing) * 100) + '%') : st.throttle ? Math.round(st.throttle * 100) + '%' : 'off'}</span></div>`}
-    ${st.mode === 'game' && !ship.light ? row('Flight', `game mode <span class="k">· Y: change</span>`) + row('Travel', st.gameA > 0 ? `${fmtDist(st.gameA / P.YEAR_S)} a second${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : ''}` : 'stopped') :
+    ${ship.light ? row('Flight', 'light-speed mode <span class="k">· L: leave</span>') : st.mode === 'game' ? row('Flight', `game mode <span class="k">· Y: change</span>`) + row('Travel', st.gameA > 0 ? `${fmtDist(st.gameA / P.YEAR_S)} a second${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : ''}` : 'stopped') :
       st.fa && !ship.light ? row('Flight assist', `set to ${fmtU(st.uSet)}${st.arriving ? ' <span class="ok">· slowing for arrival</span>' : st.reachIn > 1 / P.YEAR_S ? ` <span class="k">· there in ${fmtDur(st.reachIn)}</span>` : ''}`) : row('Flight', 'pure physics <span class="k">· Y: change</span>')}
     ${row('Fast-forward', st.ap ? (w === 0 ? 'held while turning' : `×${fmtFactor(w)} (autopilot)`) : st.mode === 'game' && st.gameA > 1 ? `×${fmtFactor(w)} <span class="k">(part of the travel speed)</span>` : w === 1 ? 'real time' : '×' + fmtFactor(w) + ` · 1 s = ${fmtDur(w / P.YEAR_S)}${st.autoFF ? ' <span class="ok">(while changing speed)</span>' : limited ? ' <span class="k">(eased)</span>' : ''}`)}
     ${st.cloudExp ? row('Exposure', `long <span class="k">· faint cloud stars · = / −</span>`) : ''}
@@ -1284,7 +1328,7 @@ function frame(now) {
     renderer.render(shipScene, shipCam);
   }
   st.turnIn = { yaw: 0, pitch: 0, roll: 0 };
-  if (st.map) { for (const el of pool) el.style.display = 'none'; tmark.style.display = 'none'; } else { drawLabels(view); drawTarget(view); }
+  if (st.map) { for (const el of pool) el.style.display = 'none'; tmark.style.display = 'none'; } else { drawTarget(view); drawLabels(view); }
   drawMap();
   drawHud(now, frozen);
   requestAnimationFrame(frame);
@@ -1292,5 +1336,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // for tests and the console
-window.ls = { sstars, galaxy, toggleMap, gaia, starOf, pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
+window.ls = { mapProject: p => project(p), sstars, galaxy, toggleMap, gaia, starOf, pickAt, openPick, THREE, ship, st, camera, shipQ, craft, setTarget, engageAuto, targetInfo, utNow: () => utNow(ship), S, solar, cmb, discs, radius, ids, P, lookAt, forward, view: viewState, ready: true };
 if (q.has('test')) document.getElementById('help').classList.add('min');

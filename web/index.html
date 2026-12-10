@@ -60,6 +60,9 @@
   #help h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #fff; }
   #help table { border-collapse: collapse; } #help td { padding: 1px 8px 1px 0; vertical-align: top; } #help td:first-child { color: #9fb2dc; white-space: nowrap; }
   #help .src { margin-top: 8px; color: #7f8aa6; font-size: 11px; }
+  #help { max-height: calc(100vh - 90px); overflow-y: auto; }
+  #help table.more, #help .src { display: none; } #help.full table.more, #help.full .src { display: block; }
+  #help.full table.more { display: table; margin-top: 4px; border-top: 1px solid #2a3552; padding-top: 4px; }
   #help.min table, #help.min .src { display: none; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #8d9bb8; }
 </style>
@@ -83,26 +86,32 @@
 <div id="hud2"></div>
 <div id="mode"></div>
 <div id="help">
-  <h3>Controls <span style="font-weight:400;color:#7f8aa6">(? to hide)</span></h3>
+  <h3>Controls <span class="hint" style="font-weight:400;color:#7f8aa6">(? for more)</span></h3>
   <table>
-    <tr><td>Drag</td><td>steer (left mouse) · arrows also steer · Q / E roll</td></tr>
-    <tr><td>Click</td><td>a star, planet or name: point at it, fly there, match speed, or target</td></tr>
-    <tr><td>W / S</td><td>faster / slower (flight assist sets the speed; X stops)</td></tr>
+    <tr><td>Drag</td><td>steer (left mouse) · arrow keys too</td></tr>
+    <tr><td>W · S · X</td><td>faster · slower · stop</td></tr>
+    <tr><td>Click</td><td>a star, planet or name: point at it, fly there</td></tr>
+    <tr><td>/</td><td>search · Shift+Enter flies there</td></tr>
+    <tr><td>U</td><td>galaxy map</td></tr>
+  </table>
+  <table class="more">
+    <tr><td>Shift · Ctrl</td><td>much faster · slower (game mode)</td></tr>
+    <tr><td>Q / E</td><td>roll</td></tr>
     <tr><td>A / D · R / F</td><td>slide left / right · up / down</td></tr>
-    <tr><td>1 – 4</td><td>engine power 1 g, 10 g, 100 g, 1000 g</td></tr>
     <tr><td>Y</td><td>flight mode: game (default: goes where it points) · assisted (real thrust, steered for you) · pure physics</td></tr>
-    <tr><td>/</td><td>search · Enter targets · Shift+Enter flies there</td></tr>
+    <tr><td>1 – 4</td><td>engine power 1 g, 10 g, 100 g, 1000 g (assisted and physics modes)</td></tr>
     <tr><td>T · N</td><td>target what's mid-screen · point the nose at the target</td></tr>
     <tr><td>G · M · Esc</td><td>autopilot there · match its speed · clear target</td></tr>
     <tr><td></td><td class="k">on autopilot the controls lock: scroll zooms, right-drag looks around, left-click (or Esc) takes back control</td></tr>
     <tr><td>Right-drag</td><td>look around the ship · wheel: distance · O reset · C cockpit</td></tr>
     <tr><td>, / .</td><td>fast-forward slower / faster · Space pause</td></tr>
-    <tr><td>U · I</td><td>galaxy map · layers: clusters, Cepheids, star-forming regions, pulsars, black holes</td></tr>
+    <tr><td>= / −</td><td>show fainter / fewer stars</td></tr>
+    <tr><td>I</td><td>layers: clusters, Cepheids, star-forming regions, pulsars, black holes, Magellanic Clouds</td></tr>
     <tr><td>L · V · K</td><td>light-speed mode (impossible) · view effects · real glare near bright stars</td></tr>
     <tr><td>B · H</td><td>brake · start over near Earth</td></tr>
     <tr><td>Gamepad</td><td>sticks steer and slide · triggers faster / slower · bumpers roll · A go · B stop · X target · Y camera</td></tr>
   </table>
-  <div class="src">Stars: HYG v4.1 (Hipparcos, Yale, Gliese; CC BY-SA 4.0), only stars with measured distances. Planets: astronomy-engine. Earth: NASA Blue Marble. Moon: NASA LRO / USGS.</div>
+  <div class="src">Stars: HYG v4.1 (Hipparcos, Yale, Gliese; CC BY-SA 4.0) and Gaia DR3 (ESA/Gaia/DPAC), only stars with measured distances. Planets: astronomy-engine. Maps: NASA, USGS. Full credits in data/NOTICE.md.</div>
 </div>
 <script type="module" src="main.js"></script>
 </body>

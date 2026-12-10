@@ -41,13 +41,13 @@ then open http://localhost:8000.
 
 ## Controls
 
-Three flight modes, switched with Y. **Game flight** (the default) is direct: the ship goes exactly where it points, W speeds up (Shift much faster), let go and it coasts and slowly loses speed, S slows down, X stops. Speed is how far you travel each real second, from 300 m/s to 20,000 light-years; past ~70% of light speed the rest is fast-forward, and both clocks show the real time it takes. Fly at a target and it eases in and stops in front of it. **Flight assist** uses real thrust (1–1000 g), steered for you so the ship flies where it points. **Pure physics** leaves it all to you: turning doesn't change your course and W / S fire the engines. On autopilot the controls lock; scroll zooms, right-drag looks around, left-click takes back control.
+Three flight modes, switched with Y. **Game flight** (the default) is direct: the ship goes exactly where it points, W speeds up (Shift much faster), let go and it coasts and slowly loses speed, S slows down, X stops. Speed is how far you travel each real second, from 300 m/s to 20,000 light-years; past ~70% of light speed the rest is fast-forward, and both clocks show the real time it takes. Fly at a target and it eases in and stops in front of it. **Flight assist** uses real thrust (1–1000 g), steered for you so the ship flies where it points. **Pure physics** leaves it all to you: turning doesn't change your course and W / S fire the engines. On autopilot the controls lock; scroll zooms, right-drag looks around, left-click takes back control. The controls panel shows the basics; **?** shows every key, and **?** again hides it.
 
 | Key | |
 |---|---|
 | Drag | steer: the ship turns exactly as far as the mouse moves · arrows also steer · Q / E roll |
 | Click | a star, planet or name: a card with what it is, how far, the trip time, and Point ship at it / Fly there / Match speed / Just target |
-| W / S | faster / slower (assist) · fire the engines (assist off) · X stop · Z full |
+| W / S | faster / slower (game and assist) · fire the engines (pure physics) · X stop · Shift / Ctrl much faster / slower |
 | A / D · R / F | slide left / right · up / down |
 | 1 – 4 | engine power 1 g, 10 g, 100 g, 1000 g |
 | Y | flight mode: game · assisted · pure physics |
@@ -56,6 +56,8 @@ Three flight modes, switched with Y. **Game flight** (the default) is direct: th
 | G · M · Esc | autopilot to the target · match its speed · clear the target |
 | Right-drag | look around the ship · wheel: camera distance · O: reset · C: cockpit |
 | , / . | fast-forward slower / faster · Space: pause |
+| = / − | show fainter / fewer stars (near the Magellanic Clouds the exposure lengthens by itself) |
+| U · I | galaxy map (drag pans, the wheel zooms towards the cursor) · layers |
 | L · V · K | light-speed mode (impossible) · light-speed view effects · real glare (near a bright star the sky stays visible unless K is on) |
 | B · H | brake (assist off: turn tail-first and fire) · start over near Earth |
 | Gamepad | sticks steer and slide · triggers faster / slower · bumpers roll · A go · B stop · X target · Y camera · d-pad fast-forward |
