@@ -334,7 +334,7 @@ function assist(inp, dtReal, aLevel) {
   st.autoFF = false;
   if (!(T && st.lock === key)) {
     const gap = Math.abs(Math.asinh(uThrottle) - P.rapidityOf(ship.u.map((v, i) => v - frame[i])));
-    const auto = gap / aLevel * P.YEAR_S / 0.8;
+    const auto = gap / aLevel * P.YEAR_S / 2.5;          // the speed closes on the throttle over a few seconds
     if (auto > wf * 1.5) { wf = auto; st.autoFF = true; }
   }
   wf = Math.min(wf, MAX_LY_PER_S * P.YEAR_S / P.gammaOf(ship.u));
@@ -389,7 +389,7 @@ function simulate(dtReal) {
     return;
   }
   if (st.fa && !ship.light) {                        // in assist, W / S set the speed
-    st.throttle = Math.max(0, Math.min(1, st.throttle + (inp.main - inp.reverse) * 0.3 * dtReal));   // W / S, or the triggers
+    st.throttle = Math.max(0, Math.min(1, st.throttle + (inp.main - inp.reverse) * 0.1 * dtReal));   // W / S, or the triggers: ×10 in speed per second held
     inp.main = 0; inp.reverse = 0;
   }
   // throttle: Shift up, Ctrl down, X cut, Z full; it stays where you leave it
